@@ -73,7 +73,12 @@ td.c1 i { display: block; font-size: 12.5px }
 .drop b { font-size: 15px } .drop .tools { margin-top: 8px }
 .drop label.btn { display: inline-block }
 #importText { width: 100%; margin: 8px 0 6px; border: 1px solid #dadce0; background: #fff; min-height: 110px }
-.imp-card { border: 1px solid #aecbfa; border-radius: 6px; padding: 18px 20px; margin: 10px 0 18px; background: #fff; box-shadow: 0 1px 4px rgba(26,115,232,.15) }
+#importReview { position: fixed; inset: 0; z-index: 50; background: rgba(32,33,36,.45); overflow-y: auto; padding: 32px 16px }
+#importReview.hidden { display: none }
+body.imp-open { overflow: hidden }
+.imp-card { position: relative; max-width: 900px; margin: 0 auto; border-radius: 8px; padding: 24px 28px; background: #fff; box-shadow: 0 8px 30px rgba(0,0,0,.25) }
+.imp-close { position: absolute; top: 12px; right: 14px; font-size: 22px }
+.btn.primary { background: var(--blue); color: #fff; border-color: var(--blue) } .btn.primary:hover { background: #1765cc }
 .imp-card h3 { font-size: 15px; margin: 20px 0 4px }
 td.guess { background: #fef7e0 }
 @media print { .bar, .noprint, .tools { display: none !important } .page { box-shadow: none; margin: 0; padding: 0 }
@@ -98,7 +103,7 @@ td.guess { background: #fef7e0 }
     <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
     <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
     <div id="importStatus" class="small" style="margin-top:6px"></div>
-    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 3 · 30 November 2026</div>
+    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 4 · 30 November 2026</div>
   </div>
   <div id="importReview" class="hidden noprint"></div>
 
@@ -1311,8 +1316,9 @@ function renderReview() {
       <td class="small">${t.criteria ? t.criteria.map(c => esc(c.name) + (c.marks ? ` (${fmt(c.marks)})` : "")).join(" · ") : t.anchors ? t.anchors.map((a, q) => `Level ${4 - q}: ${esc(a.slice(0, 60))}${a.length > 60 ? "…" : ""}`).join("<br>") : t.lookfors.map(esc).join(" · ")}</td>
       <td><select data-p="tools.${k}.target">${targets}</select>${t.criteria && t.total ? `<div class="small">Out of ${fmt(t.total)}; the criteria are scaled to the question’s marks if they differ.</div>` : ""}</td></tr>`).join("")}</table>`
     : `<p class="small">No rubric or levelled marking guide was found. If yours is in a separate file, drop it in with the exam.</p>`;
-  review.innerHTML = `<div class="imp-card">
-    <h2 style="margin-top:0">Check what was found</h2>
+  review.innerHTML = `<div class="imp-card" role="dialog" aria-modal="true" aria-label="Check what was found">
+    <button class="x imp-close" data-imp="cancel" title="Cancel">×</button>
+    <h2 style="margin-top:0">Check what was found, then click Fill in the helper</h2>
     <p class="small">From ${P.files.map(n => `<b>${esc(n)}</b>`).join(", ")}. Change anything that’s wrong, then fill in the helper. Nothing changes until you do.</p>
     <table style="max-width:660px">
       <tr><td style="width:40%">Course code</td><td><input type="text" class="fill" data-p="course" value="${esc(code || "")}" style="max-width:120px;text-transform:uppercase"><div class="small">${f.codes.length ? `Found: ${f.codes.join(", ")}.` : "No course code found."} ${okc ? `<span class="ok">✓ ${esc(ci.title || "")}</span>` : ""}</div></td></tr>
@@ -1327,11 +1333,13 @@ function renderReview() {
     ${P.sections.some(s => (s.instructions || []).length || (s.content || []).length) ? `<p class="small" style="margin-top:10px"><b>For the exam document:</b> ${P.sections.filter(s => (s.instructions || []).length || (s.content || []).length).map(s => `Section ${esc(s.name)}, ${[(s.instructions || []).length ? `${s.instructions.length} line${s.instructions.length === 1 ? "" : "s"} of instructions` : "", (s.content || []).length ? `${s.content.length} item${s.content.length === 1 ? "" : "s"} (questions, text and tables)` : ""].filter(Boolean).join(" and ")}`).join("; ")}.</p>` : ""}
     ${P.notes.length ? `<div class="checks">${P.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div>` : ""}
     ${toolsHTML}
-    <div class="tools" style="margin-top:16px"><button class="btn" data-imp="apply">Fill in the helper</button><button class="link" data-imp="cancel">Cancel</button><span class="small">This replaces what’s on the Weighting and Marking tools pages. You can undo it.</span></div>
+    <div class="tools" style="margin-top:16px"><button class="btn primary" data-imp="apply">Fill in the helper</button><button class="link" data-imp="cancel">Cancel</button><span class="small">This replaces what’s on the Weighting and Marking tools pages. You can undo it.</span></div>
   </div>`;
   review.querySelectorAll("select[data-p]").forEach(el => { const v = getP(el.dataset.p); el.value = v ?? "" });
-  review.classList.remove("hidden");
+  review.classList.remove("hidden"); document.body.classList.add("imp-open");
 }
+const closeReview = () => { review.classList.add("hidden"); review.innerHTML = ""; document.body.classList.remove("imp-open") };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && P && !review.classList.contains("hidden")) { closeReview(); P = null; stat.innerHTML = "Cancelled: nothing was changed." } });
 const getP = path => path.split(".").reduce((o, k) => o == null ? o : o[k], P);
 function setP(path, v) { const k = path.split("."); let o = P; for (let i = 0; i < k.length - 1; i++) o = o[k[i]]; o[k[k.length - 1]] = v }
 review.addEventListener("input", e => { const p = e.target.dataset.p; if (!p) return; let v = e.target.value; if (e.target.type === "number") v = v === "" ? "" : parseFloat(v); if (p === "course") v = String(v).trim().toUpperCase(); setP(p, v);
@@ -1339,7 +1347,7 @@ review.addEventListener("input", e => { const p = e.target.dataset.p; if (!p) re
   else if (/\.tool$/.test(p)) renderReview();
   else if (/^tools\.\d+\.target$/.test(p)) { const t = getP(p.replace(/\.target$/, "")); if (v) { const [x, y] = String(v).split(".").map(Number); P.sections[x].groups[y].tool = t.type } renderReview() } });
 review.addEventListener("click", e => { const b = e.target.closest("button[data-imp]"); if (!b) return; const a = b.dataset.imp;
-  if (a === "cancel") { review.classList.add("hidden"); review.innerHTML = ""; P = null; stat.innerHTML = ""; return }
+  if (a === "cancel") { closeReview(); P = null; stat.innerHTML = "Cancelled: nothing was changed."; return }
   if (a === "del") { const s = P.sections[+b.dataset.si]; s.groups.splice(+b.dataset.gi, 1); if (!s.groups.length) P.sections.splice(+b.dataset.si, 1);
     P.tools.forEach(t => { if (!t.target) return; const [x, y] = t.target.split(".").map(Number); if (x === +b.dataset.si && y === +b.dataset.gi) t.target = ""; else if (x === +b.dataset.si && y > +b.dataset.gi) t.target = `${x}.${y - 1}` }); renderReview(); return }
   if (a === "addrow") { if (!P.sections.length) P.sections.push({ name: "A", title: "", groups: [] }); P.sections[P.sections.length - 1].groups.push({ label: "", count: 1, points: 1, tool: "", selCorrect: 4, from: [], guessed: true }); renderReview(); return }
@@ -1366,7 +1374,7 @@ function applyP() {
   });
   S.sections.forEach(s => s.groups.forEach(g => { if (usesCriteria(g) && !used.some(u => u.includes(g.label))) scaleCriteria(g) }));
   renderAll(); saveNow();
-  review.classList.add("hidden"); review.innerHTML = "";
+  closeReview(); window.scrollTo(0, 0);
   stat.innerHTML = `<span class="ok">✓ Filled in from ${P.files.map(esc).join(", ")}.</span> ${used.length ? `Added ${used.map(esc).join("; ")}. ` : ""}${noMarks.length ? `<span class="warn">Add the marks for ${noMarks.map(esc).join(" and ")}: the exam doesn’t give them.</span> ` : ""}Check the questions below, then each marking tool on the Marking tools page. The exam document now has your instructions and questions. <button class="link" data-imp2="undo">Undo</button>`;
   P = null;
 }
@@ -1390,8 +1398,8 @@ function start(read, bad = []) {
   if (res.found.codes.length > 1) res.notes.unshift(`More than one course code was found (${res.found.codes.join(", ")}). The first is used for the weight and design length; change it if needed.`);
   P.tools.forEach(t => { if (t.target) { const [x, y] = t.target.split(".").map(Number); if (P.sections[x] && P.sections[x].groups[y]) P.sections[x].groups[y].tool = t.type } });
   const nq = res.sections.reduce((a, s) => a + s.groups.reduce((b, g) => b + (g.from || []).length, 0), 0), nb = read.reduce((a, f) => a + f.blocks.length, 0);
-  stat.innerHTML = (bad.length ? `<span class="warn">${bad.map(esc).join(" ")}</span> ` : "") + `Read ${nb} paragraphs and tables; found ${res.sections.length} section${res.sections.length === 1 ? "" : "s"} and ${nq} question${nq === 1 ? "" : "s"}. Check them below.`;
-  renderReview(); review.scrollIntoView({ behavior: "smooth", block: "start" });
+  stat.innerHTML = (bad.length ? `<span class="warn">${bad.map(esc).join(" ")}</span> ` : "") + `Read ${nb} paragraphs and tables; found ${res.sections.length} section${res.sections.length === 1 ? "" : "s"} and ${nq} question${nq === 1 ? "" : "s"}. Nothing changes until you click <b>Fill in the helper</b> in the box that opened.`;
+  renderReview(); review.scrollTop = 0;
 }
 $("importFile").addEventListener("change", e => { take(e.target.files); e.target.value = "" });
 $("importPasteBtn").addEventListener("click", () => { $("importPaste").classList.toggle("hidden"); $("importText").focus() });
