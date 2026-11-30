@@ -103,7 +103,7 @@ td.guess { background: #fef7e0 }
     <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
     <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
     <div id="importStatus" class="small" style="margin-top:6px"></div>
-    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 7 · 30 November 2026</div>
+    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 8 · 30 November 2026</div>
   </div>
   <div id="importReview" class="hidden noprint"></div>
 
@@ -219,6 +219,8 @@ let S = loadSaved() || sample(); S.showExample = false;   /* the filled-in examp
 /* ============ helpers ============ */
 const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0 };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ml = s => esc(String(s ?? "").trim()).replace(/\n/g, "<br>");   /* one point per line: bullets and checkboxes stay on their own lines */
+const unmark = s => String(s ?? "").replace(/^\s*[☐•]\s*/, "");
 const r2 = x => Math.round(x * 100) / 100;
 const fmt = (x, d = 2) => !isFinite(x) ? "–" : String(Math.round(x * 10 ** d) / 10 ** d);
 const pct = (x, d = 1) => isFinite(x) ? fmt(x * 100, d) + "%" : "–";
@@ -445,7 +447,13 @@ function critNameCell(g, c, k, base, i, j) {
     <span class="pctref noprint" id="cp${c.id}" title="Share of this question’s marks. Not included when you copy."></span>
     ${g.criteria.length > 1 ? `<button class="x noprint" title="Remove criterion" data-act="delCrit" data-i="${i}" data-j="${j}" data-k2="${k}">× remove</button>` : ""}</div>`;
 }
-function renderTools() {
+const fitTA = el => { if (!el.offsetParent) return; el.style.height = "auto"; el.style.height = Math.max(38, el.scrollHeight + 2) + "px" };
+const fitAllTA = () => requestAnimationFrame(() => document.querySelectorAll("#tools textarea").forEach(fitTA));
+document.addEventListener("click", e => { if (e.target.closest(".tab")) fitAllTA() });
+window.addEventListener("resize", fitAllTA);
+document.addEventListener("input", e => { if (e.target.tagName === "TEXTAREA" && e.target.closest("#tools")) fitTA(e.target) });
+function renderTools() { renderTools0(); fitAllTA() }
+function renderTools0() {
   document.getElementById("roundName").textContent = ROUNDNAME[S.rounding] || S.rounding;
   const gs = allGroups(), el = document.getElementById("tools");
   if (!gs.length) { el.innerHTML = `<p>Add questions on the Weighting page first.</p>`; return }
@@ -598,7 +606,7 @@ function stripHTML(g) {
   if (g.tool === "holistic") {
     const items = g.lookfors.filter(x => x.trim());
     return `<table style="border-collapse:collapse;width:6.5in;margin:0"><tr><td style="${cell};font-weight:bold;background:#dfe7f2;color:#1a365d;width:5in">Before you hand in, check that you completed:</td><td style="${cell};font-weight:bold;white-space:nowrap;width:1.2in">Mark: ______ / ${fmt(N)}</td></tr>
-      ${(items.length ? items : ["(add look-fors above)"]).map(t => `<tr><td colspan="2" style="${cell}">☐ ${esc(t)}</td></tr>`).join("")}</table>`;
+      ${(items.length ? items : ["(add look-fors above)"]).map(t => `<tr><td colspan="2" style="${cell}">☐ ${esc(unmark(t))}</td></tr>`).join("")}</table>`;
   }
   return `<table style="border-collapse:collapse;width:${g.stripWords ? "6.5in" : "5.4in"};margin:0"><tr>
     <td style="${cell};font-weight:bold;white-space:nowrap;width:1.3in">Mark: ______ / ${fmt(N)}</td>
@@ -615,7 +623,7 @@ function toolCopyHTML(gid, prefix = "") {
     return title(`Rubric: ${esc(g.label || "Response")} (${MarksWord(N)})`) + T0 +
       `<tr><th style="${TH};width:${w}">Criteria</th>${cols.map(([, h]) => `<th style="${TH};width:${w}">${h}</th>`).join("")}</tr>` +
       g.criteria.map((c, k) => { const mk = rubricMarks(g, ts, k);
-        return `<tr><td style="${TD};width:${w}"><b>${esc(c.name)}</b><br><i>(${MarksWord(num(c.marks))})</i></td>${cols.map(([L]) => `<td style="${TD};width:${w}"><b>${mk[L]}:</b> ${esc(L === 5 ? c.descPlus || "" : c.desc[4 - L])}</td>`).join("")}</tr>` }).join("") +
+        return `<tr><td style="${TD};width:${w}"><b>${esc(c.name)}</b><br><i>(${MarksWord(num(c.marks))})</i></td>${cols.map(([L]) => `<td style="${TD};width:${w}"><b>${mk[L]}:</b>${((d) => (/^\s*[☐•]|\n/.test(d) ? "<br>" : " ") + ml(d))(L === 5 ? c.descPlus || "" : c.desc[4 - L])}</td>`).join("")}</tr>` }).join("") +
       `</table>` + note("A task left blank earns 0. Any attempt earns at least Level 1.");
   }
   if (g.tool === "single")
@@ -625,7 +633,7 @@ function toolCopyHTML(gid, prefix = "") {
         return `<table style="border-collapse:collapse;width:6.5in;table-layout:fixed">` +
           `<tr><th style="${TH};${cellW(0)}">Criteria</th><th style="${TH};${cellW(1)}">Not yet${SUB}Level 1–2</span></th><th style="${TH};${cellW(2)}">Level 3: the standard${SUB}70–79%</span></th><th style="${TH};${cellW(3)}">Beyond${SUB}Level 4</span></th></tr>` +
           g.criteria.map((c, k) => { const lm = ts.lms[k], G = "color:#64748b";
-            return `<tr><td style="${TD};${cellW(0)}"><b>${esc(c.name)}</b><br><i>(${MarksWord(num(c.marks))})</i></td><td style="${TD};${cellW(1)}"><span style="${G}">Level 2: ${MarksWord(lm[2])}<br>Level 1: ${MarksWord(lm[1])}</span><br><br><br></td><td style="${TD};${cellW(2)}"><b>Level 3: ${MarksWord(lm[3])}</b><br>${esc(c.desc[1])}</td><td style="${TD};${cellW(3)}"><span style="${G}">Level 4: ${l4Txt(lm)} Marks</span><br><br><br></td></tr>` }).join("") + `</table>` })() +
+            return `<tr><td style="${TD};${cellW(0)}"><b>${esc(c.name)}</b><br><i>(${MarksWord(num(c.marks))})</i></td><td style="${TD};${cellW(1)}"><span style="${G}">Level 2: ${MarksWord(lm[2])}<br>Level 1: ${MarksWord(lm[1])}</span><br><br><br></td><td style="${TD};${cellW(2)}"><b>Level 3: ${MarksWord(lm[3])}</b><br>${ml(c.desc[1])}</td><td style="${TD};${cellW(3)}"><span style="${G}">Level 4: ${l4Txt(lm)} Marks</span><br><br><br></td></tr>` }).join("") + `</table>` })() +
       note("The marker circles a level for each criterion and writes feedback under Not yet or Beyond. A task left blank earns 0. Any attempt earns at least Level 1.");
   if (g.tool === "select")
     return title(`Scoring guide: ${esc(g.label || "Select all")} (${MarksWord(N)})`) + selTableHTML(g, true) +
@@ -644,7 +652,7 @@ function toolCopyHTML(gid, prefix = "") {
   if (g.tool === "anchors")
     return title(`Marking guide: ${esc(g.label || "Response")} (${MarksWord(N)})`) + T0 +
       `<tr><th style="${TH}">Level</th><th style="${TH}">Marks in range</th><th style="${TH}">Anchor mark</th><th style="${TH}">What a response at this level shows</th></tr>` +
-      [4, 3, 2, 1].map((L, q) => `<tr><td style="${TD}"><b>Level ${L}</b><br><i>${["80–100%", "70–79%", "60–69%", "50–59%"][q]}</i></td><td style="${TD}">${rangeTxt(bandRange(N, L, r))}</td><td style="${TD}"><b>${L === 4 ? fmt(anchor4(N, r)) : fmt(ts["L" + L])}</b></td><td style="${TD}">${esc(g.anchors[q])}</td></tr>`).join("") +
+      [4, 3, 2, 1].map((L, q) => `<tr><td style="${TD}"><b>Level ${L}</b><br><i>${["80–100%", "70–79%", "60–69%", "50–59%"][q]}</i></td><td style="${TD}">${rangeTxt(bandRange(N, L, r))}</td><td style="${TD}"><b>${L === 4 ? fmt(anchor4(N, r)) : fmt(ts["L" + L])}</b></td><td style="${TD}">${ml(g.anchors[q])}</td></tr>`).join("") +
       `<tr><td style="${TD}"><b>Not evident</b></td><td style="${TD}">0</td><td style="${TD}"><b>0</b></td><td style="${TD}">Left blank</td></tr></table>` + note("Start from the anchor mark for the level, then move within the range.");
   if (g.tool === "holistic") {
     const items = g.lookfors.filter(x => x.trim());
@@ -822,12 +830,12 @@ function renderChecks() {
 /* switching tools keeps the descriptions: what was written for one tool fills the next one if it's still empty */
 const CRIT_TOOLS = ["rubric", "single", "likert"];
 const filled = x => String(x || "").trim() !== "";
-const toSentences = t => String(t || "").replace(/([.!?])\s+(?=[A-Z“"'])/g, "$1\n").split(/\n|;\s+/).map(x => x.trim()).filter(Boolean);
+const toSentences = t => /\n/.test(String(t || "")) ? String(t).split("\n").map(x => unmark(x).trim()).filter(Boolean) : String(t || "").replace(/([.!?])\s+(?=[A-Z“"'])/g, "$1\n").split(/\n|;\s+/).map(x => unmark(x).trim()).filter(Boolean);
 function levelsOf(g, from) {
   if (CRIT_TOOLS.includes(from)) { const cs = g.criteria.filter(c => c.desc.some(filled) || filled(c.descPlus)); if (!cs.length) return null;
-    return { lv: [0, 1, 2, 3].map(q => cs.map(c => filled(c.desc[q]) ? (cs.length > 1 ? `${c.name || "Criterion"}: ` : "") + String(c.desc[q]).trim() : "").filter(Boolean).join(" ")), plus: cs.map(c => c.descPlus || "").filter(filled).join(" "), crits: cs } }
+    return { lv: [0, 1, 2, 3].map(q => cs.map(c => filled(c.desc[q]) ? (cs.length > 1 ? `${c.name || "Criterion"}: ` : "") + String(c.desc[q]).trim() : "").filter(Boolean).join("\n")), plus: cs.map(c => c.descPlus || "").filter(filled).join("\n"), crits: cs } }
   if (from === "anchors") return (g.anchors || []).some(filled) ? { lv: g.anchors.slice(), plus: g.plusDesc || "" } : null;
-  if (from === "holistic") { const l = (g.lookfors || []).filter(filled); return l.length ? { lv: ["", l.join("; "), "", ""], plus: "", look: l } : null }
+  if (from === "holistic") { const l = (g.lookfors || []).filter(filled); return l.length ? { lv: ["", l.map(x => "☐ " + unmark(x)).join("\n"), "", ""], plus: "", look: l } : null }
   return null;
 }
 function carryOver(g, from, to) {
@@ -1026,7 +1034,7 @@ function numberer(numXml) {
   const roman = n => { let r = "", v = [[10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]]; v.forEach(([k, s]) => { while (n >= k) { r += s; n -= k } }); return r };
   const F = (fmt, n) => fmt === "lowerLetter" ? String.fromCharCode(96 + ((n - 1) % 26) + 1) : fmt === "upperLetter" ? String.fromCharCode(64 + ((n - 1) % 26) + 1) : fmt === "lowerRoman" ? roman(n) : fmt === "upperRoman" ? roman(n).toUpperCase() : String(n);
   return (numId, ilvl) => { const d = (defs[numId] || {})[ilvl] || { fmt: "decimal", start: 1, text: "%" + (+ilvl + 1) + "." };
-    if (d.fmt === "bullet" || d.fmt === "none") return d.fmt === "bullet" ? "• " : "";
+    if (d.fmt === "bullet" || d.fmt === "none") return d.fmt === "none" ? "" : /^[☐❏□▢◻\uf0a8\uf06f\uf071\uf0a3\uf0fe\uf0fd\uf0a1\uf072\uf06e\u2610\u2751]$/.test(d.text) ? "☐ " : "• ";
     const c = counters[numId] = counters[numId] || {}; c[ilvl] = c[ilvl] === undefined ? d.start : c[ilvl] + 1; Object.keys(c).forEach(k => { if (+k > +ilvl) delete c[k] });
     return d.text.replace(/%(\d)/g, (m, k) => { const L = String(+k - 1), dd = (defs[numId] || {})[L] || d; return F(dd.fmt, c[L] ?? dd.start) }) + " " };
 }
@@ -1042,7 +1050,7 @@ function docxBlocks(xml, numXml) {
       else if (!/^(rPr|pPr|instrText|delText|tbl)$/.test(ln)) walk(c) } }; walk(p); return s };
   const walkBody = n => { for (const c of n.childNodes) { if (c.nodeType !== 1) continue;
       if (c.localName === "p") { const t = ptext(c), st = c.getElementsByTagNameNS("*", "pStyle")[0]; out.push({ t: "p", s: t.trim() ? prefix(c) + t : t, h: !!st && /^(heading|title|subtitle)/i.test(st.getAttribute("w:val") || "") }) }
-      else if (c.localName === "tbl") out.push({ t: "tbl", rows: kids(c, "tr").map(tr => kids(tr, "tc").map(tc => [...tc.getElementsByTagNameNS("*", "p")].map(ptext).filter(x => x.trim()).join("\n"))) });
+      else if (c.localName === "tbl") out.push({ t: "tbl", rows: kids(c, "tr").map(tr => kids(tr, "tc").map(tc => [...tc.getElementsByTagNameNS("*", "p")].map(p => { const t = ptext(p); return t.trim() ? prefix(p) + t : "" }).filter(x => x.trim()).join("\n"))) });
       else if (c.localName === "sdt" || c.localName === "sdtContent" || c.localName === "body") walkBody(c) } };
   walkBody(doc.getElementsByTagNameNS("*", "body")[0] || doc);
   return out;
@@ -1074,7 +1082,7 @@ function loadPdfJs() {
     sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; ok(window.pdfjsLib) }; sc.onerror = () => no(new Error("pdf.js")); document.head.appendChild(sc) });
 }
 /* a rubric or levelled scale in a PDF: a row of level headings, then text in columns under them */
-function pdfLevelTable(rows, i) {
+function pdfLevelTable(rows, i, boxes = []) {
   const r = rows[i], real = r.its.filter(t => t.s.trim()); if (real.length > 8 || real.filter(t => levelOf(t.s)).length < 3 || real.some(t => !levelOf(t.s) && t.s.trim().length > 30)) return null;
   const heads = r.its.filter(t => t.s.trim()).sort((a, b) => a.x - b.x), centers = heads.map(t => t.x + t.w / 2), bounds = centers.slice(1).map((c, k) => (centers[k] + c) / 2);
   const colOf = t => { const c = t.x + Math.min(t.w, 40) / 2; let k = 0; while (k < bounds.length && c > bounds[k]) k++; return k };
@@ -1084,23 +1092,42 @@ function pdfLevelTable(rows, i) {
     if (prevY - q.y > 45 || /\b\d+\s+of\s+\d+\s*$/.test(txt) || /^\s*\d+\s*$/.test(txt)) break;
     prevY = q.y;
     heads.forEach((_, k) => {
-      const line = q.its.filter(t => t.s.trim() && colOf(t) === k).sort((a, b) => a.x - b.x).map(t => t.s).join(" ").replace(/\u200b/g, "").trim(); if (!line) return;
-      const L = cells[k], bullet = /^[•●▪◦○·\-–]\s*/.test(line);
-      const fresh = !L.length || bullet || (/^[A-Z“"(]/.test(line) && (/[.!?)]\s*$/.test(L[L.length - 1]) || (last[k] !== null && last[k] - q.y >= 10.5)));
-      if (fresh) L.push(line.replace(/^[•●▪◦○·\-–]\s*/, "")); else L[L.length - 1] += " " + line; last[k] = q.y });
+      const its = q.its.filter(t => t.s.trim() && colOf(t) === k).sort((a, b) => a.x - b.x), line = its.map(t => t.s).join(" ").replace(/\u200b/g, "").trim(); if (!line) return;
+      const L = cells[k], box = boxAt(boxes, its[0].x, q.y), bullet = /^[•●▪◦○·\-–]\s*/.test(line);
+      const fresh = !L.length || box || bullet || (/^[A-Z“"(]/.test(line) && (/[.!?)]\s*$/.test(L[L.length - 1]) || (last[k] !== null && last[k] - q.y >= 10.5)));
+      const text = line.replace(/^[•●▪◦○·\-–]\s*/, "");
+      if (fresh) L.push(box ? "☐ " + text : bullet ? "• " + text : text); else L[L.length - 1] += " " + line; last[k] = q.y });
   }
   return cells.some(L => L.length) ? { block: { t: "tbl", rows: [heads.map(t => t.s.trim()), cells.map(L => L.join("\n"))] }, next: j } : null;
 }
+async function pdfBoxes(lib, page) {   /* checkboxes in a PDF are drawn shapes, not text: find small squares */
+  const out = []; try {
+    const ol = await page.getOperatorList(), O = lib.OPS, st = []; let m = [1, 0, 0, 1, 0, 0];
+    const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+    ol.fnArray.forEach((fn, i) => { const a = ol.argsArray[i];
+      if (fn === O.save) st.push(m.slice()); else if (fn === O.restore) m = st.pop() || m; else if (fn === O.transform) m = mul(m, a);
+      else if (fn === O.constructPath && a && a[0] && a[1]) {   /* bounding box from the path's own points */
+        const ops = a[0], c = a[1], xs = [], ys = []; let p = 0;
+        ops.forEach(op => { const n = op === O.rectangle ? 4 : op === O.curveTo ? 6 : op === O.curveTo2 || op === O.curveTo3 ? 4 : op === O.closePath ? 0 : 2;
+          if (op === O.rectangle) { xs.push(c[p], c[p] + c[p + 2]); ys.push(c[p + 1], c[p + 1] + c[p + 3]) } else for (let k = 0; k < n; k += 2) { xs.push(c[p + k]); ys.push(c[p + k + 1]) } p += n });
+        if (!xs.length) return; const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        const X0 = m[0] * x0 + m[2] * y0 + m[4], Y0 = m[1] * x0 + m[3] * y0 + m[5], X1 = m[0] * x1 + m[2] * y1 + m[4], Y1 = m[1] * x1 + m[3] * y1 + m[5];
+        const W = Math.abs(X1 - X0), H = Math.abs(Y1 - Y0);
+        if (W > 5 && W < 15 && Math.abs(W - H) < 1.5) out.push({ x: Math.min(X0, X1), y: Math.min(Y0, Y1), w: W, h: H }) } });
+  } catch (e) {}
+  return out;
+}
+const boxAt = (boxes, x, y) => boxes.some(b => b.x < x - 1 && b.x > x - 28 && Math.abs(b.y + b.h / 2 - (y + 3)) <= 3.5);   /* a box sits just left of the line, centred on its letters */
 async function pdfBlocks(buf) {
   const lib = await loadPdfJs(), pdf = await lib.getDocument({ data: buf }).promise, out = [];
   for (let n = 1; n <= pdf.numPages; n++) {
-    const tc = await (await pdf.getPage(n)).getTextContent(), rows = [];
+    const page = await pdf.getPage(n), tc = await page.getTextContent(), rows = [], boxes = await pdfBoxes(lib, page);
     for (const it of tc.items) { if (!it.str) continue; const y = it.transform[5], x = it.transform[4]; let r = rows.find(r => Math.abs(r.y - y) < 3); if (!r) rows.push(r = { y, its: [] }); r.its.push({ x, s: it.str, w: it.width }) }
     rows.sort((a, b) => b.y - a.y); rows.forEach(r => r.its.sort((a, b) => a.x - b.x));
     for (let i = 0; i < rows.length; i++) {
-      const tb = pdfLevelTable(rows, i); if (tb) { out.push(tb.block); i = tb.next - 1; continue }
+      const tb = pdfLevelTable(rows, i, boxes); if (tb) { out.push(tb.block); i = tb.next - 1; continue }
       const r = rows[i]; let s = "", end = null; r.its.forEach(t => { if (end !== null && t.x - end > 14) s += "\t"; else if (end !== null && t.x - end > 1.5 && !/\s$/.test(s)) s += " "; s += t.s; end = t.x + t.w });
-      if (!s.trim()) continue; const last = out[out.length - 1]; if (last && last.t === "p" && /^\s*(?:marks?|pts?|points?)\s*\)?\s*$/i.test(s)) last.s += " " + s.trim(); else out.push({ t: "p", s });
+      if (!s.trim()) continue; if (r.its[0] && boxAt(boxes, r.its[0].x, r.y)) s = "☐ " + s; const last = out[out.length - 1]; if (last && last.t === "p" && /^\s*(?:marks?|pts?|points?)\s*\)?\s*$/i.test(s)) last.s += " " + s.trim(); else out.push({ t: "p", s });
     }
   }
   return out;
@@ -1151,7 +1178,7 @@ function toolTable(rows) {
       const crits = R.slice(h + 1).filter(r => clean(r[0]) && !levelOf(r[0]) && !/^total\b/i.test(clean(r[0]))).map(r => {
         const nm = clean(r[0].split("\n")[0]), mk = marksIn(r[0]) ?? r.map(c => (clean(c).match(/^\/\s*(\d+(?:\.\d+)?)$/) || clean(c).match(/\/\s*(\d+(?:\.\d+)?)\s*$/) || [])[1]).filter(Boolean).map(num1).pop() ?? null;
         const desc = ["", "", "", ""]; let descPlus = "";
-        lv.forEach((L, k) => { if (!L || !r[k]) return; const d = clean(r[k].replace(/(?:\s+\d+(?:\.\d+)?)+\s*$/, "")); if (L === 5) descPlus = d; else desc[4 - L] = d });
+        lv.forEach((L, k) => { if (!L || !r[k]) return; const d = String(r[k]).replace(/(?:\s+\d+(?:\.\d+)?)+\s*$/, "").split("\n").map(clean).filter(Boolean).join("\n"); if (L === 5) descPlus = d; else desc[4 - L] = d });
         return { name: stripMarks(nm).replace(/\s*\/\s*$/, ""), marks: mk, desc, descPlus };
       }).filter(c => c.name && c.desc.filter(d => /[a-z]{3}/i.test(d)).length >= 2);
       if (crits.length) return { type: "rubric", plus: lv.includes(5), criteria: crits, src: `a rubric with ${crits.length} criteri${crits.length === 1 ? "on" : "a"}` };
@@ -1159,7 +1186,7 @@ function toolTable(rows) {
     if (distinct.size >= 3) {   /* level columns with descriptions but no criteria column: a levelled scale */
       const data = R.slice(h + 1).filter(r => r.some((c, k) => lv[k] && /[a-z]{3}/i.test(c)));
       if (data.length && data.length <= 2) { const anchors = ["", "", "", ""]; let plus = "";
-        lv.forEach((L, k) => { if (!L) return; const d = data.map(r => String(r[k] || "").split("\n").map(clean).filter(Boolean).map(t => /[.!?]$/.test(t) ? t : t + ".").join(" ")).filter(Boolean).join(" "); if (L === 5) plus = d; else anchors[4 - L] = d });
+        lv.forEach((L, k) => { if (!L) return; const d = data.map(r => String(r[k] || "").split("\n").map(clean).filter(Boolean).join("\n")).filter(Boolean).join("\n"); if (L === 5) plus = d; else anchors[4 - L] = d });
         if (anchors.filter(Boolean).length >= 2) return { type: "anchors", anchors, plus, top: 0, src: "a levelled scale (a description for each level)" } }
     }
     const head = R[h].map(clean).join(" | ");
@@ -1360,7 +1387,7 @@ function renderReview() {
   const TT = { rubric: "Rubric", single: "Single-point rubric", anchors: "Levelled marking guide", holistic: "Checklist (holistic scale)" };
   const toolsHTML = P.tools.length ? `<h3>Marking tools found</h3><table><tr><th style="width:26%">Found</th><th>What it holds</th><th style="width:36%">Use it for</th></tr>${P.tools.map((t, k) => `<tr>
       <td><b>${TT[t.type]}</b><div class="small">${esc(t.file)}${t.ctx ? ` · near “${esc(t.ctx.slice(0, 50))}”` : ""}</div></td>
-      <td class="small">${t.criteria ? t.criteria.map(c => esc(c.name) + (c.marks ? ` (${fmt(c.marks)})` : "")).join(" · ") : t.anchors ? t.anchors.map((a, q) => `Level ${4 - q}: ${esc(a.slice(0, 60))}${a.length > 60 ? "…" : ""}`).join("<br>") : t.lookfors.map(esc).join(" · ")}</td>
+      <td class="small">${t.criteria ? t.criteria.map(c => esc(c.name) + (c.marks ? ` (${fmt(c.marks)})` : "")).join(" · ") : t.anchors ? t.anchors.map((a, q) => `Level ${4 - q}: ${esc(a.replace(/\n/g, " ").slice(0, 60))}${a.length > 60 ? "…" : ""}`).join("<br>") : t.lookfors.map(esc).join(" · ")}</td>
       <td><select data-p="tools.${k}.target">${targets}</select>${(() => { if (!t.target) return ""; const [x, y] = t.target.split(".").map(Number), g = (P.sections[x] || {}).groups ? P.sections[x].groups[y] : null; return g && g.tool && g.tool !== t.type ? `<div class="small">Will be set up as <b>${esc(TOOLNAME[g.tool])}</b>, as chosen above, using what’s in this ${t.type === "anchors" ? "guide" : "tool"}.</div>` : "" })()}${t.criteria && t.total ? `<div class="small">Out of ${fmt(t.total)}; the criteria are scaled to the question’s marks if they differ.</div>` : ""}</td></tr>`).join("")}</table>`
     : `<p class="small">No rubric or levelled marking guide was found. If yours is in a separate file, drop it in with the exam.</p>`;
   review.innerHTML = `<div class="imp-card" role="dialog" aria-modal="true" aria-label="Check what was found">
