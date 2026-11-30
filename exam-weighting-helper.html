@@ -103,7 +103,7 @@ td.guess { background: #fef7e0 }
     <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
     <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
     <div id="importStatus" class="small" style="margin-top:6px"></div>
-    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 5 · 30 November 2026</div>
+    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 6 · 30 November 2026</div>
   </div>
   <div id="importReview" class="hidden noprint"></div>
 
@@ -819,6 +819,26 @@ function renderChecks() {
   if (!el) return;
   el.innerHTML = !iss.length ? "" : `<div class="checks"><p><b>From your marking tools</b></p>${iss.map(x => `<p class="${x.level === "bad" ? "bad" : ""}">⚠ ${x.text}<br>${x.rec && x.rec.length ? recLine(x.rec, x.gid) : ""}${x.acts.map(([lab, act]) => `<button class="link" data-act="${act}" data-i="${x.i}" data-j="${x.j}" data-g="${x.gid}">${lab}</button>`).join("")}</p>`).join("")}</div>`;
 }
+/* switching tools keeps the descriptions: what was written for one tool fills the next one if it's still empty */
+const CRIT_TOOLS = ["rubric", "single", "likert"];
+const filled = x => String(x || "").trim() !== "";
+const toSentences = t => String(t || "").replace(/([.!?])\s+(?=[A-Z“"'])/g, "$1\n").split(/\n|;\s+/).map(x => x.trim()).filter(Boolean);
+function levelsOf(g, from) {
+  if (CRIT_TOOLS.includes(from)) { const cs = g.criteria.filter(c => c.desc.some(filled) || filled(c.descPlus)); if (!cs.length) return null;
+    return { lv: [0, 1, 2, 3].map(q => cs.map(c => filled(c.desc[q]) ? (cs.length > 1 ? `${c.name || "Criterion"}: ` : "") + String(c.desc[q]).trim() : "").filter(Boolean).join(" ")), plus: cs.map(c => c.descPlus || "").filter(filled).join(" "), crits: cs } }
+  if (from === "anchors") return (g.anchors || []).some(filled) ? { lv: g.anchors.slice(), plus: "" } : null;
+  if (from === "holistic") { const l = (g.lookfors || []).filter(filled); return l.length ? { lv: ["", l.join("; "), "", ""], plus: "", look: l } : null }
+  return null;
+}
+function carryOver(g, from, to) {
+  if (!from || !to || from === to) return; const src = levelsOf(g, from); if (!src) return;
+  if (CRIT_TOOLS.includes(to) && !CRIT_TOOLS.includes(from) && !g.criteria.some(c => c.desc.some(filled) || filled(c.descPlus))) {
+    const c0 = g.criteria[0] || crit(g.label || "Overall response", num(g.points));
+    g.criteria = [Object.assign(c0, { name: c0.name || "Overall response", desc: src.lv.slice(), descPlus: src.plus || "" })];
+    if (to !== "single" && src.plus) g.add4plus = true }
+  if (to === "anchors" && !(g.anchors || []).some(filled)) g.anchors = src.lv.slice();
+  if (to === "holistic" && !(g.lookfors || []).some(filled)) g.lookfors = src.look ? src.look.slice() : src.crits && src.crits.length > 1 ? src.crits.map(c => (c.name || "Criterion") + (filled(c.desc[1]) ? ": " + String(c.desc[1]).trim() : "")) : toSentences(src.lv[1] || src.lv[0]);
+}
 function scaleCriteria(g) {   /* "keep the question's marks": bring the tool back to them */
   const N = num(g.points), r = num(S.rounding);
   if (!usesCriteria(g)) { g.toolMarks = null; return }
@@ -912,8 +932,9 @@ document.addEventListener("input", e => {
   if (t.id === "course") { S.course = t.value.trim().toUpperCase(); applyCourse(); refresh1(); refresh2(false); return }
   const k = t.dataset.k; if (!k) return;
   let v = t.type === "checkbox" ? t.checked : t.value; if (k === "rounding") v = parseFloat(v);
-  const tm = k.match(/^sections\.(\d+)\.groups\.(\d+)\.tool$/), firstPick = tm && !S.sections[tm[1]].groups[tm[2]].tool;
+  const tm = k.match(/^sections\.(\d+)\.groups\.(\d+)\.tool$/), firstPick = tm && !S.sections[tm[1]].groups[tm[2]].tool, prevTool = tm ? S.sections[tm[1]].groups[tm[2]].tool : "";
   setPath(k, v);
+  if (tm) carryOver(S.sections[tm[1]].groups[tm[2]], prevTool, v);
   if (firstPick) scaleCriteria(S.sections[tm[1]].groups[tm[2]]);   /* a tool picked for the first time starts out matching the question's marks */
   if (t.dataset.struct || k === "rounding") { renderTools(); refresh1(); refresh2(true); return }
   if (/^sections\.\d+\.name$/.test(k)) { renderSTable(); renderTools(); refresh2(true) }
@@ -1364,22 +1385,18 @@ function applyP() {
   P.sections.filter(s => s.groups.length).forEach((s, i) => { S.sections[i].instructions = (s.instructions || []).slice(); S.sections[i].content = (s.content || []).slice() });
   const noMarks = S.sections.flatMap(s => s.groups.filter(g => !num(g.points)).map(g => `Section ${s.name} · ${g.label || "a row"}`));
   const used = [];
-  /* the tool chosen in the pop-up wins: what was found is converted to fit it */
+  /* the found tool goes in as itself, then is carried over to the tool chosen in the pop-up, so the descriptions stay either way */
   const TN = { rubric: "a rubric", single: "a single-point rubric", anchors: "points with anchor marks", holistic: "a holistic scale", likert: "a Likert scale" };
-  const sentences = t => String(t || "").replace(/([.!?])\s+(?=[A-Z“"'])/g, "$1\n").split(/\n|;\s+/).map(clean).filter(Boolean);
   P.tools.forEach(t => {
     if (!t.target) return; const [si, gi] = t.target.split(".").map(Number), G = (S.sections[si] || {}).groups ? S.sections[si].groups[gi] : null; if (!G) return;
-    const want = G.tool || t.type; G.tool = want;
-    /* the found tool as levels (L4..L1) and as criteria */
-    const lv = t.anchors ? t.anchors.slice() : t.criteria ? [0, 1, 2, 3].map(q => t.criteria.map(c => c.desc[q] ? (t.criteria.length > 1 ? `${c.name}: ` : "") + c.desc[q] : "").filter(Boolean).join(" ")) : ["", "", "", ""];
-    const plus = t.plus === true ? (t.criteria || []).map(c => c.descPlus).filter(Boolean).join(" ") : t.plus || "";
-    const crits = t.criteria ? t.criteria : [{ name: "Overall response", marks: num(G.points), desc: lv.slice(), descPlus: plus }];
-    if (want === "rubric" || want === "single" || want === "likert") {
-      G.criteria = crits.map(c => { const x = crit(c.name, c.marks || 0); x.desc = c.desc.slice(); x.descPlus = c.descPlus || ""; return x });
-      G.add4plus = want !== "single" && !!(plus || t.plus === true);
-      if (G.criteria.every(c => !num(c.marks))) G.criteria.forEach(c => c.marks = 1); scaleCriteria(G) }
-    else if (want === "anchors") G.anchors = lv.slice();
-    else if (want === "holistic") { G.lookfors = t.lookfors ? t.lookfors.slice() : t.criteria && t.criteria.length > 1 ? t.criteria.map(c => c.name) : sentences(lv[1] || lv[0]); if (!G.lookfors.length) G.lookfors = ["", ""]; G.add4plus = !!plus }
+    const want = G.tool || t.type;
+    if (t.criteria) { G.criteria = t.criteria.map(c => { const x = crit(c.name, c.marks || 0); x.desc = c.desc.slice(); x.descPlus = c.descPlus || ""; return x }); G.add4plus = t.type === "rubric" && !!t.plus;
+      if (G.criteria.every(c => !num(c.marks))) G.criteria.forEach(c => c.marks = 1) }
+    if (t.anchors) { G.anchors = t.anchors.slice(); if (t.plus) G.plusDesc = t.plus }
+    if (t.lookfors) G.lookfors = t.lookfors.slice();
+    if (t.anchors && t.plus) { /* keep the 4+ description for tools that have a 4+ column */ G.criteria = [Object.assign(G.criteria[0] || crit("Overall response", num(G.points)), { name: "Overall response", desc: t.anchors.slice(), descPlus: t.plus })] }
+    carryOver(G, t.type, want); G.tool = want;
+    if (usesCriteria(G)) scaleCriteria(G);
     const what = { rubric: "the rubric", single: "the single-point rubric", anchors: "the levelled marking guide", holistic: "the checklist" }[t.type];
     used.push(`${what} to Section ${S.sections[si].name} · ${G.label}${want !== t.type ? ` (set up as ${TN[want] || want})` : ""}`);
   });
