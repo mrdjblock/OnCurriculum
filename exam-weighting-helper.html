@@ -103,7 +103,7 @@ td.guess { background: #fef7e0 }
     <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
     <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
     <div id="importStatus" class="small" style="margin-top:6px"></div>
-    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 6 · 30 November 2026</div>
+    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 7 · 30 November 2026</div>
   </div>
   <div id="importReview" class="hidden noprint"></div>
 
@@ -826,7 +826,7 @@ const toSentences = t => String(t || "").replace(/([.!?])\s+(?=[A-Z“"'])/g, "$
 function levelsOf(g, from) {
   if (CRIT_TOOLS.includes(from)) { const cs = g.criteria.filter(c => c.desc.some(filled) || filled(c.descPlus)); if (!cs.length) return null;
     return { lv: [0, 1, 2, 3].map(q => cs.map(c => filled(c.desc[q]) ? (cs.length > 1 ? `${c.name || "Criterion"}: ` : "") + String(c.desc[q]).trim() : "").filter(Boolean).join(" ")), plus: cs.map(c => c.descPlus || "").filter(filled).join(" "), crits: cs } }
-  if (from === "anchors") return (g.anchors || []).some(filled) ? { lv: g.anchors.slice(), plus: "" } : null;
+  if (from === "anchors") return (g.anchors || []).some(filled) ? { lv: g.anchors.slice(), plus: g.plusDesc || "" } : null;
   if (from === "holistic") { const l = (g.lookfors || []).filter(filled); return l.length ? { lv: ["", l.join("; "), "", ""], plus: "", look: l } : null }
   return null;
 }
@@ -1073,12 +1073,35 @@ function loadPdfJs() {
   return pdfjsP = pdfjsP || new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
     sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; ok(window.pdfjsLib) }; sc.onerror = () => no(new Error("pdf.js")); document.head.appendChild(sc) });
 }
+/* a rubric or levelled scale in a PDF: a row of level headings, then text in columns under them */
+function pdfLevelTable(rows, i) {
+  const r = rows[i], real = r.its.filter(t => t.s.trim()); if (real.length > 8 || real.filter(t => levelOf(t.s)).length < 3 || real.some(t => !levelOf(t.s) && t.s.trim().length > 30)) return null;
+  const heads = r.its.filter(t => t.s.trim()).sort((a, b) => a.x - b.x), centers = heads.map(t => t.x + t.w / 2), bounds = centers.slice(1).map((c, k) => (centers[k] + c) / 2);
+  const colOf = t => { const c = t.x + Math.min(t.w, 40) / 2; let k = 0; while (k < bounds.length && c > bounds[k]) k++; return k };
+  const cells = heads.map(() => []), last = heads.map(() => null); let j = i + 1, prevY = r.y;
+  for (; j < rows.length; j++) {
+    const q = rows[j], txt = q.its.map(t => t.s).join(" ").trim();
+    if (prevY - q.y > 45 || /\b\d+\s+of\s+\d+\s*$/.test(txt) || /^\s*\d+\s*$/.test(txt)) break;
+    prevY = q.y;
+    heads.forEach((_, k) => {
+      const line = q.its.filter(t => t.s.trim() && colOf(t) === k).sort((a, b) => a.x - b.x).map(t => t.s).join(" ").replace(/\u200b/g, "").trim(); if (!line) return;
+      const L = cells[k], bullet = /^[•●▪◦○·\-–]\s*/.test(line);
+      const fresh = !L.length || bullet || (/^[A-Z“"(]/.test(line) && (/[.!?)]\s*$/.test(L[L.length - 1]) || (last[k] !== null && last[k] - q.y >= 10.5)));
+      if (fresh) L.push(line.replace(/^[•●▪◦○·\-–]\s*/, "")); else L[L.length - 1] += " " + line; last[k] = q.y });
+  }
+  return cells.some(L => L.length) ? { block: { t: "tbl", rows: [heads.map(t => t.s.trim()), cells.map(L => L.join("\n"))] }, next: j } : null;
+}
 async function pdfBlocks(buf) {
   const lib = await loadPdfJs(), pdf = await lib.getDocument({ data: buf }).promise, out = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     const tc = await (await pdf.getPage(n)).getTextContent(), rows = [];
     for (const it of tc.items) { if (!it.str) continue; const y = it.transform[5], x = it.transform[4]; let r = rows.find(r => Math.abs(r.y - y) < 3); if (!r) rows.push(r = { y, its: [] }); r.its.push({ x, s: it.str, w: it.width }) }
-    rows.sort((a, b) => b.y - a.y).forEach(r => { r.its.sort((a, b) => a.x - b.x); let s = "", end = null; r.its.forEach(i => { if (end !== null && i.x - end > 14) s += "\t"; else if (end !== null && i.x - end > 1.5 && !/\s$/.test(s)) s += " "; s += i.s; end = i.x + i.w }); if (!s.trim()) return; const last = out[out.length - 1]; if (last && /^\s*(?:marks?|pts?|points?)\s*\)?\s*$/i.test(s)) last.s += " " + s.trim(); else out.push({ t: "p", s }) });
+    rows.sort((a, b) => b.y - a.y); rows.forEach(r => r.its.sort((a, b) => a.x - b.x));
+    for (let i = 0; i < rows.length; i++) {
+      const tb = pdfLevelTable(rows, i); if (tb) { out.push(tb.block); i = tb.next - 1; continue }
+      const r = rows[i]; let s = "", end = null; r.its.forEach(t => { if (end !== null && t.x - end > 14) s += "\t"; else if (end !== null && t.x - end > 1.5 && !/\s$/.test(s)) s += " "; s += t.s; end = t.x + t.w });
+      if (!s.trim()) continue; const last = out[out.length - 1]; if (last && last.t === "p" && /^\s*(?:marks?|pts?|points?)\s*\)?\s*$/i.test(s)) last.s += " " + s.trim(); else out.push({ t: "p", s });
+    }
   }
   return out;
 }
@@ -1124,7 +1147,7 @@ function toolTable(rows) {
   if (R.length < 2) return null;
   for (let h = 0; h < Math.min(2, R.length - 1); h++) {
     const bare = R[h].filter(c => /^\s*[1-4]\+?\s*$/.test(c)).length, lv = R[h].map(c => bare >= 2 && !/criteria|categor|skill|level|rubric/i.test(R[h].join(" ")) && /^\s*[1-4]\+?\s*$/.test(c) ? 0 : levelOf(c)), distinct = new Set(lv.filter(Boolean));
-    if (distinct.size >= 3) {
+    if (distinct.size >= 3 && !lv[0]) {   /* the first column names the criteria */
       const crits = R.slice(h + 1).filter(r => clean(r[0]) && !levelOf(r[0]) && !/^total\b/i.test(clean(r[0]))).map(r => {
         const nm = clean(r[0].split("\n")[0]), mk = marksIn(r[0]) ?? r.map(c => (clean(c).match(/^\/\s*(\d+(?:\.\d+)?)$/) || clean(c).match(/\/\s*(\d+(?:\.\d+)?)\s*$/) || [])[1]).filter(Boolean).map(num1).pop() ?? null;
         const desc = ["", "", "", ""]; let descPlus = "";
@@ -1132,6 +1155,8 @@ function toolTable(rows) {
         return { name: stripMarks(nm).replace(/\s*\/\s*$/, ""), marks: mk, desc, descPlus };
       }).filter(c => c.name && c.desc.filter(d => /[a-z]{3}/i.test(d)).length >= 2);
       if (crits.length) return { type: "rubric", plus: lv.includes(5), criteria: crits, src: `a rubric with ${crits.length} criteri${crits.length === 1 ? "on" : "a"}` };
+    }
+    if (distinct.size >= 3) {   /* level columns with descriptions but no criteria column: a levelled scale */
       const data = R.slice(h + 1).filter(r => r.some((c, k) => lv[k] && /[a-z]{3}/i.test(c)));
       if (data.length && data.length <= 2) { const anchors = ["", "", "", ""]; let plus = "";
         lv.forEach((L, k) => { if (!L) return; const d = data.map(r => String(r[k] || "").split("\n").map(clean).filter(Boolean).map(t => /[.!?]$/.test(t) ? t : t + ".").join(" ")).filter(Boolean).join(" "); if (L === 5) plus = d; else anchors[4 - L] = d });
@@ -1312,6 +1337,7 @@ function analyse(files) {
     let pick = written.filter(x => total && Math.abs(x.g.points - total) < 1e-6);
     if (sm && pick.some(x => x.s.name === sm.toUpperCase())) pick = pick.filter(x => x.s.name === sm.toUpperCase());
     if (!pick.length && sm) pick = written.filter(x => x.s.name === sm.toUpperCase()).sort((a, b) => b.g.points - a.g.points);
+    if (!pick.length && !t.inKey || !pick.length && written.length === 1) pick = written.filter(x => ["rubric", "anchors", "holistic", "single"].includes(x.g.tool)).sort((a, b) => b.g.points - a.g.points);
     const target = pick[0] ? `${pick[0].si}.${pick[0].gi}` : "";
     return Object.assign(t, { total, target });
   });
@@ -1396,6 +1422,7 @@ function applyP() {
     if (t.lookfors) G.lookfors = t.lookfors.slice();
     if (t.anchors && t.plus) { /* keep the 4+ description for tools that have a 4+ column */ G.criteria = [Object.assign(G.criteria[0] || crit("Overall response", num(G.points)), { name: "Overall response", desc: t.anchors.slice(), descPlus: t.plus })] }
     carryOver(G, t.type, want); G.tool = want;
+    if (t.plus && ["rubric", "holistic", "likert"].includes(want)) G.add4plus = true;
     if (usesCriteria(G)) scaleCriteria(G);
     const what = { rubric: "the rubric", single: "the single-point rubric", anchors: "the levelled marking guide", holistic: "the checklist" }[t.type];
     used.push(`${what} to Section ${S.sections[si].name} · ${G.label}${want !== t.type ? ` (set up as ${TN[want] || want})` : ""}`);
