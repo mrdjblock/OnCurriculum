@@ -103,7 +103,7 @@ td.guess { background: #fef7e0 }
     <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
     <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
     <div id="importStatus" class="small" style="margin-top:6px"></div>
-    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 4 · 30 November 2026</div>
+    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 5 · 30 November 2026</div>
   </div>
   <div id="importReview" class="hidden noprint"></div>
 
@@ -1314,7 +1314,7 @@ function renderReview() {
   const toolsHTML = P.tools.length ? `<h3>Marking tools found</h3><table><tr><th style="width:26%">Found</th><th>What it holds</th><th style="width:36%">Use it for</th></tr>${P.tools.map((t, k) => `<tr>
       <td><b>${TT[t.type]}</b><div class="small">${esc(t.file)}${t.ctx ? ` · near “${esc(t.ctx.slice(0, 50))}”` : ""}</div></td>
       <td class="small">${t.criteria ? t.criteria.map(c => esc(c.name) + (c.marks ? ` (${fmt(c.marks)})` : "")).join(" · ") : t.anchors ? t.anchors.map((a, q) => `Level ${4 - q}: ${esc(a.slice(0, 60))}${a.length > 60 ? "…" : ""}`).join("<br>") : t.lookfors.map(esc).join(" · ")}</td>
-      <td><select data-p="tools.${k}.target">${targets}</select>${t.criteria && t.total ? `<div class="small">Out of ${fmt(t.total)}; the criteria are scaled to the question’s marks if they differ.</div>` : ""}</td></tr>`).join("")}</table>`
+      <td><select data-p="tools.${k}.target">${targets}</select>${(() => { if (!t.target) return ""; const [x, y] = t.target.split(".").map(Number), g = (P.sections[x] || {}).groups ? P.sections[x].groups[y] : null; return g && g.tool && g.tool !== t.type ? `<div class="small">Will be set up as <b>${esc(TOOLNAME[g.tool])}</b>, as chosen above, using what’s in this ${t.type === "anchors" ? "guide" : "tool"}.</div>` : "" })()}${t.criteria && t.total ? `<div class="small">Out of ${fmt(t.total)}; the criteria are scaled to the question’s marks if they differ.</div>` : ""}</td></tr>`).join("")}</table>`
     : `<p class="small">No rubric or levelled marking guide was found. If yours is in a separate file, drop it in with the exam.</p>`;
   review.innerHTML = `<div class="imp-card" role="dialog" aria-modal="true" aria-label="Check what was found">
     <button class="x imp-close" data-imp="cancel" title="Cancel">×</button>
@@ -1364,13 +1364,24 @@ function applyP() {
   P.sections.filter(s => s.groups.length).forEach((s, i) => { S.sections[i].instructions = (s.instructions || []).slice(); S.sections[i].content = (s.content || []).slice() });
   const noMarks = S.sections.flatMap(s => s.groups.filter(g => !num(g.points)).map(g => `Section ${s.name} · ${g.label || "a row"}`));
   const used = [];
+  /* the tool chosen in the pop-up wins: what was found is converted to fit it */
+  const TN = { rubric: "a rubric", single: "a single-point rubric", anchors: "points with anchor marks", holistic: "a holistic scale", likert: "a Likert scale" };
+  const sentences = t => String(t || "").replace(/([.!?])\s+(?=[A-Z“"'])/g, "$1\n").split(/\n|;\s+/).map(clean).filter(Boolean);
   P.tools.forEach(t => {
     if (!t.target) return; const [si, gi] = t.target.split(".").map(Number), G = (S.sections[si] || {}).groups ? S.sections[si].groups[gi] : null; if (!G) return;
-    G.tool = t.type; used.push(`${{ rubric: "the rubric", single: "the single-point rubric", anchors: "the levelled marking guide", holistic: "the checklist" }[t.type]} to Section ${S.sections[si].name} · ${G.label}`);
-    if (t.criteria) { G.criteria = t.criteria.map(c => { const x = crit(c.name, c.marks || 0); x.desc = c.desc.slice(); x.descPlus = c.descPlus || ""; return x }); G.add4plus = !!t.plus;
+    const want = G.tool || t.type; G.tool = want;
+    /* the found tool as levels (L4..L1) and as criteria */
+    const lv = t.anchors ? t.anchors.slice() : t.criteria ? [0, 1, 2, 3].map(q => t.criteria.map(c => c.desc[q] ? (t.criteria.length > 1 ? `${c.name}: ` : "") + c.desc[q] : "").filter(Boolean).join(" ")) : ["", "", "", ""];
+    const plus = t.plus === true ? (t.criteria || []).map(c => c.descPlus).filter(Boolean).join(" ") : t.plus || "";
+    const crits = t.criteria ? t.criteria : [{ name: "Overall response", marks: num(G.points), desc: lv.slice(), descPlus: plus }];
+    if (want === "rubric" || want === "single" || want === "likert") {
+      G.criteria = crits.map(c => { const x = crit(c.name, c.marks || 0); x.desc = c.desc.slice(); x.descPlus = c.descPlus || ""; return x });
+      G.add4plus = want !== "single" && !!(plus || t.plus === true);
       if (G.criteria.every(c => !num(c.marks))) G.criteria.forEach(c => c.marks = 1); scaleCriteria(G) }
-    if (t.anchors) G.anchors = t.anchors.slice();
-    if (t.lookfors) G.lookfors = t.lookfors.slice();
+    else if (want === "anchors") G.anchors = lv.slice();
+    else if (want === "holistic") { G.lookfors = t.lookfors ? t.lookfors.slice() : t.criteria && t.criteria.length > 1 ? t.criteria.map(c => c.name) : sentences(lv[1] || lv[0]); if (!G.lookfors.length) G.lookfors = ["", ""]; G.add4plus = !!plus }
+    const what = { rubric: "the rubric", single: "the single-point rubric", anchors: "the levelled marking guide", holistic: "the checklist" }[t.type];
+    used.push(`${what} to Section ${S.sections[si].name} · ${G.label}${want !== t.type ? ` (set up as ${TN[want] || want})` : ""}`);
   });
   S.sections.forEach(s => s.groups.forEach(g => { if (usesCriteria(g) && !used.some(u => u.includes(g.label))) scaleCriteria(g) }));
   renderAll(); saveNow();
