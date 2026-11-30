@@ -68,6 +68,14 @@ textarea { resize: vertical; min-height: 38px; font-size: 13px; line-height: 1.4
 .pctref { color: #188038; font-size: 12px; white-space: nowrap }
 .lm { font-weight: 700; white-space: nowrap; display: block }
 td.c1 i { display: block; font-size: 12.5px }
+.drop { border: 2px dashed #aecbfa; background: #f8fbff; border-radius: 6px; padding: 14px 18px; margin: 14px 0 4px; transition: background .15s, border-color .15s }
+.drop.over { border-color: var(--blue); background: #e8f0fe }
+.drop b { font-size: 15px } .drop .tools { margin-top: 8px }
+.drop label.btn { display: inline-block }
+#importText { width: 100%; margin: 8px 0 6px; border: 1px solid #dadce0; background: #fff; min-height: 110px }
+.imp-card { border: 1px solid #aecbfa; border-radius: 6px; padding: 18px 20px; margin: 10px 0 18px; background: #fff; box-shadow: 0 1px 4px rgba(26,115,232,.15) }
+.imp-card h3 { font-size: 15px; margin: 20px 0 4px }
+td.guess { background: #fef7e0 }
 @media print { .bar, .noprint, .tools { display: none !important } .page { box-shadow: none; margin: 0; padding: 0 }
   body.printing .page * { visibility: hidden } body.printing .printme, body.printing .printme * { visibility: visible } body.printing .printme { position: absolute; left: 0; top: 0; width: 100% } }
 </style>
@@ -84,6 +92,14 @@ td.c1 i { display: block; font-size: 12.5px }
 <div class="page" id="page1">
   <h1>Exam weighting</h1>
   <p class="muted">Fill in the white cells. Everything else works itself out.</p>
+  <div class="drop noprint" id="importBox">
+    <b>Start from an exam you already have</b>
+    <div class="small">Drop your exam here, with its answer key or rubric if they’re separate files: Word (.docx), PDF or text. The helper reads the course, sections, questions, marks and any marking tools, shows you what it found, and fills in every page once you confirm. Your files stay on your computer.</div>
+    <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
+    <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
+    <div id="importStatus" class="small" style="margin-top:6px"></div>
+  </div>
+  <div id="importReview" class="hidden noprint"></div>
 
   <h2>The exam</h2>
   <table style="max-width:660px">
@@ -937,6 +953,420 @@ function copyHTML(html, btn) {
 renderAll();
 ["input", "change", "click"].forEach(ev => document.addEventListener(ev, saveSoon));   /* after the handlers above, so S is already updated */
 window.addEventListener("pagehide", saveNow);
+</script>
+<script>
+/* ============ import an existing exam: read it, show what was found, then fill in the helper ============ */
+(() => {
+const $ = id => document.getElementById(id);
+const box = $("importBox"), stat = $("importStatus"), review = $("importReview");
+let P = null, undoState = null;   /* P: what was found, edited in the review before it's applied */
+
+/* ---------- reading files into blocks: { t: "p", s } or { t: "tbl", rows: [[cell text]] } ---------- */
+async function inflateRaw(u8) { const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw")); return new Uint8Array(await new Response(s).arrayBuffer()) }
+async function unzip(buf, want) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf); let e = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break }
+  if (e < 0) throw new Error("not a zip");
+  const n = dv.getUint16(e + 10, true), out = {}; let p = dv.getUint32(e + 16, true);
+  for (let k = 0; k < n && dv.getUint32(p, true) === 0x02014b50; k++) {
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
+    if (want.test(name)) { const d = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), raw = u8.subarray(d, d + size); out[name] = method === 8 ? await inflateRaw(raw) : raw }
+    p += 46 + nl + xl + cl;
+  }
+  return out;
+}
+const BOXSYM = /^F0(A8|6F|71|A3|FE|FD|A1|72|6E)$/i;
+/* Word's automatic numbering isn't in the text: rebuild "1.", "(a)", "A." from numbering.xml */
+function numberer(numXml) {
+  const defs = {}, counters = {};
+  if (numXml) { const nd = new DOMParser().parseFromString(numXml, "application/xml"), A = {}, gv = (n, ln) => { const e = [...n.childNodes].find(c => c.nodeType === 1 && c.localName === ln); return e ? e.getAttribute("w:val") : null };
+    [...nd.getElementsByTagNameNS("*", "abstractNum")].forEach(a => { A[a.getAttribute("w:abstractNumId")] = {}; [...a.getElementsByTagNameNS("*", "lvl")].forEach(l => A[a.getAttribute("w:abstractNumId")][l.getAttribute("w:ilvl")] = { fmt: gv(l, "numFmt") || "decimal", start: +(gv(l, "start") || 1), text: gv(l, "lvlText") || "%1." }) });
+    [...nd.getElementsByTagNameNS("*", "num")].forEach(n => { const a = [...n.childNodes].find(c => c.nodeType === 1 && c.localName === "abstractNumId"); if (a) defs[n.getAttribute("w:numId")] = A[a.getAttribute("w:val")] || {} }) }
+  const roman = n => { let r = "", v = [[10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]]; v.forEach(([k, s]) => { while (n >= k) { r += s; n -= k } }); return r };
+  const F = (fmt, n) => fmt === "lowerLetter" ? String.fromCharCode(96 + ((n - 1) % 26) + 1) : fmt === "upperLetter" ? String.fromCharCode(64 + ((n - 1) % 26) + 1) : fmt === "lowerRoman" ? roman(n) : fmt === "upperRoman" ? roman(n).toUpperCase() : String(n);
+  return (numId, ilvl) => { const d = (defs[numId] || {})[ilvl] || { fmt: "decimal", start: 1, text: "%" + (+ilvl + 1) + "." };
+    if (d.fmt === "bullet" || d.fmt === "none") return d.fmt === "bullet" ? "• " : "";
+    const c = counters[numId] = counters[numId] || {}; c[ilvl] = c[ilvl] === undefined ? d.start : c[ilvl] + 1; Object.keys(c).forEach(k => { if (+k > +ilvl) delete c[k] });
+    return d.text.replace(/%(\d)/g, (m, k) => { const L = String(+k - 1), dd = (defs[numId] || {})[L] || d; return F(dd.fmt, c[L] ?? dd.start) }) + " " };
+}
+function docxBlocks(xml, numXml) {
+  const doc = new DOMParser().parseFromString(xml, "application/xml"), out = [], numFor = numberer(numXml);
+  const prefix = p => { const pPr = [...p.childNodes].find(c => c.nodeType === 1 && c.localName === "pPr"), np = pPr && [...pPr.childNodes].find(c => c.nodeType === 1 && c.localName === "numPr"); if (!np) return "";
+    const g = ln => { const e = [...np.childNodes].find(c => c.nodeType === 1 && c.localName === ln); return e ? e.getAttribute("w:val") : null }, id = g("numId"); return id && id !== "0" ? numFor(id, g("ilvl") || "0") : "" };
+  const kids = (n, ln) => [...n.childNodes].filter(c => c.nodeType === 1 && c.localName === ln);
+  const ptext = p => { let s = ""; const walk = n => { for (const c of n.childNodes) { if (c.nodeType !== 1) continue; const ln = c.localName;
+      if (ln === "t") s += c.textContent; else if (ln === "tab") s += "\t"; else if (ln === "br" || ln === "cr") s += " ";
+      else if (ln === "sym") s += BOXSYM.test(c.getAttribute("w:char") || "") ? "☐" : " ";
+      else if (ln === "checkBox" || ln === "checkbox") s += "☐";
+      else if (!/^(rPr|pPr|instrText|delText|tbl)$/.test(ln)) walk(c) } }; walk(p); return s };
+  const walkBody = n => { for (const c of n.childNodes) { if (c.nodeType !== 1) continue;
+      if (c.localName === "p") { const t = ptext(c); out.push({ t: "p", s: t.trim() ? prefix(c) + t : t }) }
+      else if (c.localName === "tbl") out.push({ t: "tbl", rows: kids(c, "tr").map(tr => kids(tr, "tc").map(tc => [...tc.getElementsByTagNameNS("*", "p")].map(ptext).filter(x => x.trim()).join("\n"))) });
+      else if (c.localName === "sdt" || c.localName === "sdtContent" || c.localName === "body") walkBody(c) } };
+  walkBody(doc.getElementsByTagNameNS("*", "body")[0] || doc);
+  return out;
+}
+function htmlBlocks(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html"), out = [];
+  const BLOCK = /^(P|H[1-6]|LI|DIV|BLOCKQUOTE|PRE|DT|DD|TD|TH|SECTION|ARTICLE|HEADER|FOOTER|UL|OL|BODY)$/;
+  const walk = n => { for (const c of n.children) {
+      if (c.tagName === "TABLE") { out.push({ t: "tbl", rows: [...c.rows].map(r => [...r.cells].map(td => td.innerText !== undefined ? td.textContent.replace(/\s+\n/g, "\n").trim() : "")) }); continue }
+      if (/^(SCRIPT|STYLE|HEAD)$/.test(c.tagName)) continue;
+      const hasBlock = [...c.querySelectorAll("*")].some(x => BLOCK.test(x.tagName) || x.tagName === "TABLE" || x.tagName === "BR");
+      if (hasBlock) walk(c); else { const s = c.textContent.replace(/\s+/g, " ").trim(); if (s) out.push({ t: "p", s }) } } };
+  walk(doc.body || doc.documentElement);
+  return out;
+}
+function textBlocks(txt) {
+  const out = []; let tbl = null;
+  for (const line of txt.replace(/\r/g, "").split("\n")) {
+    const cells = line.split("\t");
+    if (cells.filter(c => c.trim()).length >= 2) { if (!tbl) { tbl = { t: "tbl", rows: [] }; out.push(tbl) } tbl.rows.push(cells.map(c => c.trim())); continue }
+    tbl = null; if (line.trim()) out.push({ t: "p", s: line });
+  }
+  return out;
+}
+let pdfjsP = null;
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return pdfjsP = pdfjsP || new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; ok(window.pdfjsLib) }; sc.onerror = () => no(new Error("pdf.js")); document.head.appendChild(sc) });
+}
+async function pdfBlocks(buf) {
+  const lib = await loadPdfJs(), pdf = await lib.getDocument({ data: buf }).promise, out = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const tc = await (await pdf.getPage(n)).getTextContent(), rows = [];
+    for (const it of tc.items) { if (!it.str) continue; const y = it.transform[5], x = it.transform[4]; let r = rows.find(r => Math.abs(r.y - y) < 3); if (!r) rows.push(r = { y, its: [] }); r.its.push({ x, s: it.str, w: it.width }) }
+    rows.sort((a, b) => b.y - a.y).forEach(r => { r.its.sort((a, b) => a.x - b.x); let s = "", end = null; r.its.forEach(i => { if (end !== null && i.x - end > 14) s += "\t"; else if (end !== null && i.x - end > 1.5 && !/\s$/.test(s)) s += " "; s += i.s; end = i.x + i.w }); if (!s.trim()) return; const last = out[out.length - 1]; if (last && /^\s*(?:marks?|pts?|points?)\s*\)?\s*$/i.test(s)) last.s += " " + s.trim(); else out.push({ t: "p", s }) });
+  }
+  return out;
+}
+async function readFile(f) {
+  const name = f.name, ext = (name.split(".").pop() || "").toLowerCase();
+  if (ext === "docx") { const z = await unzip(await f.arrayBuffer(), /^word\/(document|numbering)\.xml$/), x = z["word/document.xml"], nx = z["word/numbering.xml"]; if (!x) throw new Error("no document"); return docxBlocks(new TextDecoder().decode(x), nx ? new TextDecoder().decode(nx) : null) }
+  if (ext === "pdf") return pdfBlocks(await f.arrayBuffer());
+  if (ext === "html" || ext === "htm") return htmlBlocks(await f.text());
+  if (/^(txt|md|csv|text)$/.test(ext)) return textBlocks(await f.text());
+  if (/^(doc|pages|odt|gdoc)$/.test(ext)) throw new Error(`can’t read .${ext} files. Save it as Word (.docx) or PDF, or paste its text.`);
+  throw new Error(`isn’t a file type the helper can read (.docx, .pdf, .txt or .html).`);
+}
+
+/* ---------- recognising the exam ---------- */
+const clean = s => String(s || "").replace(/ /g, " ").replace(/[ \f\v]+/g, " ").trim();
+const num1 = s => parseFloat(s);
+function marksIn(s) {
+  const t = s.match(/(\d+(?:\.\d+)?)\s*marks?\s*(?:in\s+)?total|total\s*(?:of\s*)?(\d+(?:\.\d+)?)\s*marks?/i); if (t) return num1(t[1] || t[2]);
+  const m = s.match(/\(\s*(\d+(?:\.\d+)?)\s*(?:marks?|pts?|points?)\b[^)]*\)/i) || s.match(/(?:^|[\s\t(])(\d+(?:\.\d+)?)\s*(?:marks?|pts?|points?)\s*\)?\s*$/i)
+    || s.match(/\/\s*(\d+(?:\.\d+)?)\s*(?:marks?)?\s*\)?\s*$/i) || s.match(/\[\s*(\d+(?:\.\d+)?)\s*(?:marks?)?\s*\]\s*$/i);
+  return m ? num1(m[1]) : null;
+}
+const stripMarks = s => clean(s.replace(/\(\s*\d+(?:\.\d+)?\s*(?:marks?|pts?|points?)\b[^)]*\)/gi, "").replace(/[\s\t]*\/?\s*\d+(?:\.\d+)?\s*(?:marks?|pts?|points?)?\s*\)?\s*$/i, "").replace(/\s*\/\s*$/, ""));
+const KEYHEAD = /^(?:.{0,40}\b)?(answer key|marking (?:guide|scheme|key)|scoring guide|teacher(?:’s|'s)? (?:key|copy)|correct (?:matching )?answers|answers)\b/i;
+const SEC = /^\s*(section|part)\s+([A-Z]|\d{1,2}|[IVX]{1,4})\b\s*[:.)\-–—·]?\s*(.*)$/i;
+const QNUM = /^\s*(?:(?:question|q)\s*(\d{1,3})\s*[.):]?|(case|task|scenario)\s*(\d{1,2})\s*[.):]?|(\d{1,3})\s*[.)])\s+([^_\s].*)$/i;
+const PART = /^\s*\(?((?:[a-h])|(?:i{1,3}|iv|vi{0,3}|v))\)\s+(.*)$/i;
+const BLANK = /^\s*_{2,}\s*(\d{1,3})\s*[.)]?\s*(.*)$/;
+const OPT = /^\s*\(?[A-Fa-f][.)]\s+\S/;
+const BOX = /[☐□❏▢◻□☐❑]|\[\s?\]/;
+const HEADERISH = /total marks|course|teacher|student name|name:|date|duration|percentage|weight|fca|evaluation:/i;
+const WRITE = /(give|write|state|name|add)\s+(?:one|a|two|three|your|\d)?\s*reasons?|say why|and why|tell why|explain|describe|justify|support your|in your own words|complete the sentence|fill in the table|complete the table|outline|compare|discuss|predict|recommend|evaluate|assess|analy[sz]e|why\?\s*$/i;
+const LEVELS = [[5, /level\s*4\s*\+|\b4\+|90\s*[-–]\s*100/i], [4, /level\s*4|80\s*[-–]\s*(89|100)|high degree|journey|exemplary|excellent|expert|thorough/i], [3, /level\s*3|70\s*[-–]\s*79|considerable|apprentice|proficient|standard/i],
+                [2, /level\s*2|60\s*[-–]\s*69|\bsome\b|novice|developing/i], [1, /level\s*1|50\s*[-–]\s*59|limited|beginner|emerging/i]];
+const levelOf = s => { s = clean(s); if (/^[1-4]\+?$/.test(s)) return s === "4+" ? 5 : +s[0]; const h = LEVELS.find(([, re]) => re.test(s)); return h ? h[0] : 0 };
+const WORDNUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const wnum = w => WORDNUM[String(w).toLowerCase()] || parseInt(w) || 0;
+const sentence = s => s && s === s.toUpperCase() && /[A-Z]/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase() : s;
+
+/* tables that are marking tools stay whole; any other table is read cell by cell */
+function toolTable(rows) {
+  const R = rows.filter(r => r.some(c => clean(c)));
+  if (R.length < 2) return null;
+  for (let h = 0; h < Math.min(2, R.length - 1); h++) {
+    const bare = R[h].filter(c => /^\s*[1-4]\+?\s*$/.test(c)).length, lv = R[h].map(c => bare >= 2 && !/criteria|categor|skill|level|rubric/i.test(R[h].join(" ")) && /^\s*[1-4]\+?\s*$/.test(c) ? 0 : levelOf(c)), distinct = new Set(lv.filter(Boolean));
+    if (distinct.size >= 3) {
+      const crits = R.slice(h + 1).filter(r => clean(r[0]) && !levelOf(r[0]) && !/^total\b/i.test(clean(r[0]))).map(r => {
+        const nm = clean(r[0].split("\n")[0]), mk = marksIn(r[0]) ?? r.map(c => (clean(c).match(/^\/\s*(\d+(?:\.\d+)?)$/) || clean(c).match(/\/\s*(\d+(?:\.\d+)?)\s*$/) || [])[1]).filter(Boolean).map(num1).pop() ?? null;
+        const desc = ["", "", "", ""]; let descPlus = "";
+        lv.forEach((L, k) => { if (!L || !r[k]) return; const d = clean(r[k].replace(/(?:\s+\d+(?:\.\d+)?)+\s*$/, "")); if (L === 5) descPlus = d; else desc[4 - L] = d });
+        return { name: stripMarks(nm).replace(/\s*\/\s*$/, ""), marks: mk, desc, descPlus };
+      }).filter(c => c.name && c.desc.filter(d => /[a-z]{3}/i.test(d)).length >= 2);
+      if (crits.length) return { type: "rubric", plus: lv.includes(5), criteria: crits, src: `a rubric with ${crits.length} criteri${crits.length === 1 ? "on" : "a"}` };
+    }
+    const head = R[h].map(clean).join(" | ");
+    if (/level\s*3|standard/i.test(head) && /not yet|beyond|areas? (for|of) growth|evidence of exceeding/i.test(head)) {
+      const k3 = R[h].findIndex(c => /level\s*3|standard/i.test(c));
+      const crits = R.slice(h + 1).filter(r => clean(r[0])).map(r => ({ name: stripMarks(clean(r[0])), marks: marksIn(r[0]), desc: ["", clean(r[k3] || ""), "", ""], descPlus: "" })).filter(c => c.desc[1] || c.name);
+      if (crits.length) return { type: "single", criteria: crits, src: `a single-point rubric with ${crits.length} criteri${crits.length === 1 ? "on" : "a"}` };
+    }
+  }
+  const lvRows = R.filter(r => /^\s*level\s*[1-4]\b/i.test(clean(r[0])));
+  if (lvRows.length >= 3) {
+    const anchors = ["", "", "", ""]; let top = 0;
+    lvRows.forEach(r => { const L = +clean(r[0]).match(/level\s*([1-4])/i)[1]; const d = r.slice(1).map(clean).sort((a, b) => b.length - a.length)[0] || ""; anchors[4 - L] = d;
+      const nums = (clean(r[0]) + " " + r.slice(1).join(" ")).match(/\d+(?:\.\d+)?/g); if (L === 4 && nums) top = Math.max(...nums.map(num1).filter(x => x > 4 && x <= 200), 0) });
+    return { type: "anchors", anchors, top, src: "a levelled marking guide (a description for each level)" };
+  }
+  return null;
+}
+
+function analyse(files) {
+  const notes = [], found = { codes: [], weight: null, len: null, lenTxt: "", total: null };
+  /* 1. split each file into exam and key, flatten layout tables, find marking tools */
+  const exam = [], tools = [];
+  files.forEach(f => {
+    let inKey = f.blocks.slice(0, 4).some(b => b.t === "p" && KEYHEAD.test(clean(b.s))) && !f.blocks.slice(0, 40).some(b => b.t === "p" && QNUM.test(clean(b.s)) && /\?/.test(b.s));
+    let ctx = "";
+    f.blocks.forEach(b => {
+      if (b.t === "tbl") {
+        const tt = toolTable(b.rows);
+        if (tt) { tt.file = f.name; tt.ctx = ctx; tt.inKey = inKey; tt.at = exam.length; tools.push(tt); return }
+        if (inKey) return;
+        b.rows.forEach(r => { const cells = r.map(clean); const nb = cells.filter(c => BOX.test(c) && c.replace(BOX, "").trim() === "").length;
+          if (nb >= 2) exam.push({ s: cells.join("\t"), boxRow: true, file: f.name });
+          else r.forEach(c => String(c || "").split("\n").forEach(s => { s = clean(s); if (s) exam.push({ s, file: f.name, cell: true }) })) });
+        return;
+      }
+      const s = clean(b.s); if (!s) return;
+      if (!inKey && b.s.split("\t").filter(c => BOX.test(c) && c.replace(BOX, "").trim() === "").length >= 2) { exam.push({ s, boxRow: true, file: f.name }); return }
+      if (!inKey && KEYHEAD.test(s) && s.length < 90 && exam.some(x => QNUM.test(x.s) || BLANK.test(x.s))) inKey = true;
+      if (/\b(section|part|case|question)\s+[A-Z0-9]{1,3}\b/i.test(s) && s.length < 120) ctx = s;
+      if (inKey) { if (/^level\s*[1-4]\b/i.test(s)) { const last = tools[tools.length - 1]; const L = +s.match(/level\s*([1-4])/i)[1];
+          if (last && last.type === "anchors" && last.para && !last.anchors[4 - L]) last.anchors[4 - L] = clean(s.replace(/^level\s*[1-4]\s*[:·.\-–—]?\s*/i, ""));
+          else if (L === 4) tools.push({ type: "anchors", para: true, anchors: [clean(s.replace(/^level\s*4\s*[:·.\-–—]?\s*/i, "")), "", "", ""], top: 0, src: "a levelled marking guide", file: f.name, ctx, inKey }) }
+        if (/check\s*list|look[- ]?fors?|success criteria/i.test(s) && s.length < 80) tools.push({ type: "holistic", lookfors: [], open: true, src: "a checklist of look-fors", file: f.name, ctx, inKey });
+        else { const last = tools[tools.length - 1]; if (last && last.open && /^[☐□•\-–*✓]/.test(s)) last.lookfors.push(clean(s.replace(/^[☐□•\-–*✓]\s*/, ""))); else if (last && last.open && last.lookfors.length) last.open = false }
+        return }
+      exam.push({ s, file: f.name });
+    });
+  });
+  tools.forEach(t => { delete t.open; delete t.para });
+  const toolsOk = tools.filter(t => t.type !== "holistic" || t.lookfors.length >= 2).filter(t => t.type !== "anchors" || t.anchors.filter(Boolean).length >= 3);
+
+  /* 2. header details: course code, weight, design length, total marks */
+  const all = exam.map(x => x.s).join("\n");
+  const codeRe = /\b([A-Z]{3})([1-4])([A-Z])(?:\d|\b)(?:\s*\/\s*([1-4])([A-Z])\d?)?/g; let m;
+  while ((m = codeRe.exec(all.toUpperCase()))) { [m[1] + m[2] + m[3], m[4] ? m[1] + m[4] + m[5] : null].forEach(c => { if (c && !found.codes.includes(c) && courseInfo(c) && !courseInfo(c).err) found.codes.push(c) }) }
+  found.codes.sort((a, b) => (findCourse(b) ? 1 : 0) - (findCourse(a) ? 1 : 0));
+  const firstQ = exam.findIndex(x => SEC.test(x.s) || (QNUM.test(x.s) && !HEADERISH.test(x.s)));
+  const head = exam.slice(0, firstQ < 0 ? 25 : Math.max(firstQ, 3)).map(x => x.s);
+  head.forEach(s => {
+    if (found.weight === null) { const w = s.match(/(?:weight|worth|percentage|fca|final (?:mark|evaluation)|of (?:the )?final)[^%\d]{0,40}(\d{1,2}(?:\.\d)?)\s*%/i) || s.match(/(\d{1,2}(?:\.\d)?)\s*%\s*(?:of (?:the )?final|weight)/i); if (w) found.weight = num1(w[1]) }
+    if (found.len === null) { const d = s.match(/(\d{2,3})\s*(?:(?:-|–|to)\s*(\d{2,3})\s*)?min/i); if (d && /duration|length|time|min/i.test(s)) { found.len = +d[1]; found.lenTxt = clean(s.replace(/^.*?(duration|time|length)\s*:?/i, "")) } }
+    if (found.total === null && /total|out of|marks/i.test(s)) { const t = s.match(/\/\s*(\d{1,3})\b/) || s.match(/out of\s*(\d{1,3})/i) || s.match(/total[^\d]{0,30}(\d{1,3})\s*marks/i); if (t) found.total = +t[1] }
+  });
+
+  /* 3. sections: decide which heading style is the top level (e.g. Part 1, 2, 3 with Part A, B inside) */
+  const heads = []; exam.forEach((x, i) => { if (i < firstQ) return; const h = x.s.match(SEC); if (h && x.s.length < 160 && (x.s.match(/\b(?:section|part)\s+[A-Z0-9]{1,3}\b/gi) || []).length < 2) heads.push({ i, style: /\d/.test(h[2]) ? "n" : /^[IVX]+$/i.test(h[2]) && h[2].length > 1 ? "r" : "l", marks: marksIn(x.s) }) });
+  const styles = [...new Set(heads.map(h => h.style))];
+  let topStyle = styles[0] || null;
+  if (styles.length > 1) { const score = st => heads.filter(h => h.style === st && h.marks !== null).length; topStyle = styles.sort((a, b) => score(b) - score(a) || heads.findIndex(h => h.style === a) - heads.findIndex(h => h.style === b))[0] }
+  const headAt = new Map(heads.map(h => [h.i, h]));
+
+  /* 4. questions, parts and their evidence */
+  const secs = []; let cur = null, top = null, part = null, lastLetter = "";
+  const newSec = (name, title, marks) => { cur = { name, title, marks, tops: [], intro: "", introMarks: null, choose: 0, of: 0, per: null }; secs.push(cur); top = part = null; lastLetter = ""; return cur };
+  const scanIntro = s => { const c = s.match(/\b(?:choose|answer|complete|select|do)\s+(?:only\s+|any\s+)?(one|two|three|four|five|\d)\s+(?:of\s+)?(?:the\s+)?(?:following\s+)?(two|three|four|five|six|seven|eight|\d+)?/i);
+      if (c && (/\bof\b/i.test(s) || /\b(?:one|two|three|four|\d)\s+(?:cases?|questions?|tasks?|scenarios?|options?|prompts?)\b/i.test(s))) { cur.choose = wnum(c[1]); cur.of = wnum(c[2] || 0) }
+      const per = s.match(/(\d+(?:\.\d+)?)\s*marks?\s*(?:per|each|for each|a)\s*(?:question|case)/i); if (per) cur.per = num1(per[1]) };
+  const preIntro = exam.slice(0, Math.max(firstQ, 0)).map(x => x.s).join(" ");
+  const newTop = (label, marks) => { if (!cur) { newSec("A", "", null); scanIntro(preIntro); if (cur.choose && !cur.per && found.total) cur.per = r2(found.total / cur.choose) } top = { label, marks, cues: label, parts: [], blanks: 0, boxes: 0, boxRows: 0, opts: 0, lines: 0 }; cur.tops.push(top); part = null; lastLetter = ""; return top };
+  const target = () => part || top;
+  exam.forEach((x, i) => {
+    if (i < firstQ && firstQ >= 0) return;
+    const s = x.s, h = headAt.get(i);
+    if (h) { const mm = s.match(SEC); if (h.style === topStyle) { if (secs.some(z => z.name === mm[2].toUpperCase())) { cur = null; top = part = null; return } newSec(mm[2].toUpperCase(), sentence(stripMarks(mm[3]).replace(/^[:.\-–—·\s]+/, "").split(/[:(]|\s[–—-]\s|\s(?:below|using|from the|in the space)\b/i)[0].trim()), h.marks); scanIntro(s) }
+      else { if (cur) cur.sub = stripMarks(mm[3]); top = part = null } return }
+    if (!cur && !QNUM.test(s) && !BLANK.test(s)) return;
+    if (cur && !cur.tops.length) scanIntro(s);
+    const bl = s.match(BLANK);
+    if (bl) { const t0 = target(); if (!t0 || (t0.blanks === 0 && !/match|letter|blank|bank/i.test(t0.cues) && (t0.opts + t0.boxes > 0 || (t0.parts && t0.parts.length)))) newTop(cur && cur.sub ? cur.sub : "Matching", null); target().blanks++; return }
+    const pm = s.match(PART);
+    if (pm && top) { const lab = pm[1].toLowerCase(), roman = /^(ii|iii|iv|v|vi|vii)$/.test(lab) || (lab === "i" && lastLetter !== "h" && part);
+      const np = { label: `(${lab})`, marks: marksIn(s), cues: s, blanks: 0, boxes: 0, boxRows: 0, opts: 0, children: [] };
+      if (roman && part) { const parent = part.parent || part; np.parent = parent; parent.children.push(np); part = np }
+      else { top.parts.push(np); part = np; lastLetter = lab }
+      return }
+    const qm = s.match(QNUM), endM = marksIn(s);
+    const isQ = qm && !HEADERISH.test(s) && !/^(marks?|pts?|points?|%|min|minutes|hours?)\b/i.test(qm[5] || "") && !(qm[4] && /^\d/.test(qm[5]));
+    const isHeaderLine = !qm && endM !== null && s.length < 90 && /\t|\s{2,}|marks?\s*$/i.test(s) && !OPT.test(s) && !HEADERISH.test(s) && !/^\(/.test(s) && !BOX.test(s) && cur;
+    if (isQ || isHeaderLine) {
+      const label = isQ ? (qm[2] ? `${qm[2][0].toUpperCase()}${qm[2].slice(1).toLowerCase()} ${qm[3]}` : `Q${qm[1] || qm[4]}`) : stripMarks(s).replace(/^[A-Z][.)]\s+/, "");
+      newTop(label, endM); top.cues = s; return }
+    const t = target();
+    if (!t) { if (cur) { cur.intro += " " + s; if (cur.introMarks === null && s.length < 90) cur.introMarks = marksIn(s) } return }
+    if (x.boxRow) { t.boxRows++; return }
+    if (BOX.test(s.slice(0, 4))) { t.boxes++; return }
+    if (OPT.test(s)) { t.opts++; return }
+    if (/^_{6,}\s*$/.test(s)) { t.lines = (t.lines || 0) + 1; return }
+    t.cues += " " + s; if (t.marks === null) { const mk = marksIn(s); if (mk !== null && s.length < 120) t.marks = mk }
+  });
+
+  /* 5. units → kinds → rows */
+  const KIND = {
+    mc: ["Multiple choice", "rw"], sel: ["Select all that apply", "select"], match: ["Matching", "rw"], label: ["Label the diagram", "rw"], tf: ["True or false", "rw"],
+    chart: ["Chart (one tick per row)", "rw"], blank: ["Fill in the blanks", "rw"], short1: ["Short answer", "rw"], short: ["Short answer", "anchors"], table: ["Fill in the table", "anchors"], ext: ["Extended response", "rubric"] };
+  const out = secs.map(sec => {
+    let tops = sec.tops;
+    if (sec.choose && tops.length > sec.choose) { notes.push(`Section ${sec.name}: students choose ${sec.choose} of ${tops.length}${sec.of && sec.of !== tops.length ? ` (the exam says ${sec.of})` : ""}, so only ${((l) => l.length > 1 ? l.slice(0, -1).join(", ") + " and " + l[l.length - 1] : l[0])(tops.slice(0, sec.choose).map(t => t.label))} ${sec.choose === 1 ? "is" : "are"} counted. Check that the choices are worth the same.`); tops = tops.slice(0, sec.choose) }
+    const units = [];
+    tops.forEach(t => { if (t.parts.length >= 2 && t.parts.length <= 6 && t.parts.every(p => p.marks === null && p.cues.length < 80 && !p.children.length && p.blanks + p.boxes === 0)) { t.opts += t.parts.length; t.parts = [] } });   /* a) b) c) d) with no marks are answer options */
+    tops.forEach(t => { if (!t.parts.length) units.push(Object.assign({ name: t.label }, t)); else t.parts.forEach(p => { if (p.children.length && p.children.every(c => c.marks !== null)) p.children.forEach(c => units.push(Object.assign({}, c, { name: `${t.label}${p.label}${c.label}`, cues: p.cues + " " + c.cues, top: t }))); else units.push(Object.assign({}, p, { name: t.label + p.label, top: t, cues: p.cues + " " + p.children.map(c => c.cues).join(" ") })) }) });
+    if (!units.length) units.push({ name: `Section ${sec.name}`, marks: sec.marks ?? sec.introMarks, cues: (sec.title || "") + " " + sec.intro, blanks: 0, boxes: 0, boxRows: 0, opts: 0 });
+    const secM = sec.marks ?? sec.introMarks;
+    if (units.length === 1 && units[0].marks === null) units[0].marks = secM;
+    else if (secM !== null && units.some(u => u.marks === null) && !sec.choose) { const known = units.reduce((a, u) => a + (u.marks || 0), 0), nul = units.filter(u => u.marks === null), each = (secM - known) / nul.length;
+      if (each > 0 && !units.some(u => u.blanks)) nul.forEach(u => { u.marks = r2(each); u.spread = true }) }
+    const rows = [];
+    units.forEach(u => {
+      const c = u.cues + " " + (u.top ? u.top.cues : ""), own = u.cues;
+      let k, items = 1, marks = u.marks ?? sec.per ?? null, guessed = marks === null;
+      if (u.blanks >= 2 || /\bmatch/i.test(own) && u.opts >= 2) { k = "match"; items = u.blanks || u.opts }
+      else if (/tick every|check every|select (?:all|every)|all that apply|tick all|check all|choose all/i.test(own) || (u.boxes >= 3 && !/tick one|one box|circle one/i.test(own))) k = "sel";
+      else if (/\blabel/i.test(own) && !WRITE.test(own)) { k = "label"; items = marks || 1 }
+      else if (/true or false|true\/false|\bt\s*\/\s*f\b/i.test(own)) k = "tf";
+      else if ((u.boxRows >= 2 || /tick one box|one box (?:for|in) each|tick the better option/i.test(own)) && !WRITE.test(own)) { k = "chart"; items = u.boxRows || marks || 1 }
+      else if (/write a letter|letter in each|fill in the blank|in each blank/i.test(own)) { k = "blank"; items = marks || 1 }
+      else if ((/circle one|choose one|choose the|which (?:one|of the following)|best answer|multiple choice|circle the/i.test(own) || u.opts >= 3) && !WRITE.test(own)) k = "mc";
+      else { const mk = marks ?? (u.lines ? Math.min(10, u.lines) : 2); k = mk <= 1 ? "short1" : /(fill in|complete|in) the (table|chart)/i.test(own) && mk <= 4 ? "table" : mk >= 5 ? "ext" : "short" }
+      if (marks === null) marks = (k === "match" || k === "label" || k === "blank" || k === "chart") ? items : k === "ext" ? 10 : k === "short" ? 2 : 1;
+      let count = 1, pts = marks;
+      if (["match", "label", "blank", "chart"].includes(k) && items > 1) { count = items; pts = r2(marks / items) }
+      const [label, tool] = KIND[k];
+      rows.push({ label, count, points: pts, tool, selCorrect: k === "sel" ? Math.max(1, Math.min(Math.round(marks), u.boxes ? u.boxes - 1 : 4)) : 4, opts: u.boxes, from: [u.name], guessed });
+    });
+    /* one row per kind: "10 × 1 mark" is one row */
+    const groups = [];
+    rows.forEach(r => { const g = groups.find(x => x.label === r.label && x.points === r.points && x.tool === r.tool && (r.tool !== "select" || x.selCorrect === r.selCorrect));
+      if (g) { g.count += r.count; g.from.push(...r.from); g.guessed = g.guessed || r.guessed } else groups.push(r) });
+    const sum = groups.reduce((a, g) => a + g.count * g.points, 0);
+    if (sec.marks !== null && Math.abs(sum - sec.marks) > 1e-6) notes.push(`Section ${sec.name}: the questions found add to ${fmt(sum)}, but the heading says ${fmt(sec.marks)}. Check the rows.`);
+    return { name: sec.name, title: sec.title || "", groups };
+  }).filter(s => s.groups.length);
+
+  /* 6. marking tools: match each to the row it most likely belongs to */
+  const flat = []; out.forEach((s, si) => s.groups.forEach((g, gi) => flat.push({ si, gi, s, g })));
+  const written = flat.filter(x => ["anchors", "rubric", "holistic", "single"].includes(x.g.tool) || x.g.points >= 2 && x.g.tool !== "select" && x.g.label !== "Matching");
+  const found_tools = toolsOk.map(t => {
+    const total = t.criteria ? t.criteria.reduce((a, c) => a + (c.marks || 0), 0) : t.top || 0;
+    const sm = (t.ctx.match(/\b(?:section|part)\s+([A-Z0-9]{1,3})\b/i) || [])[1];
+    let pick = written.filter(x => total && Math.abs(x.g.points - total) < 1e-6);
+    if (sm && pick.some(x => x.s.name === sm.toUpperCase())) pick = pick.filter(x => x.s.name === sm.toUpperCase());
+    if (!pick.length && sm) pick = written.filter(x => x.s.name === sm.toUpperCase()).sort((a, b) => b.g.points - a.g.points);
+    const target = pick[0] ? `${pick[0].si}.${pick[0].gi}` : "";
+    return Object.assign(t, { total, target });
+  });
+  return { found, notes, sections: out, tools: found_tools, files: files.map(f => f.name) };
+}
+
+/* ---------- the review: what was found, editable, before anything changes ---------- */
+const TOOLOPTS = () => `<option value="">Not set</option>` + Object.entries(TOOLNAME).map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+function renderReview() {
+  const f = P.found, code = P.course, ci = code ? courseInfo(code) : null, okc = ci && !ci.err;
+  const rowsHTML = P.sections.map((s, si) => s.groups.map((g, gi) => `<tr>
+      ${gi === 0 ? `<td rowspan="${s.groups.length}" class="b"><input type="text" class="n-s" data-p="sections.${si}.name" value="${esc(s.name)}"></td><td rowspan="${s.groups.length}"><input type="text" data-p="sections.${si}.title" value="${esc(s.title)}" placeholder="Title"></td>` : ""}
+      <td><input type="text" data-p="sections.${si}.groups.${gi}.label" value="${esc(g.label)}"><div class="small">${esc(g.from.slice(0, 8).join(", "))}${g.from.length > 8 ? "…" : ""}</div></td>
+      <td><input type="number" min="0" step="1" data-p="sections.${si}.groups.${gi}.count" value="${g.count}"></td>
+      <td${g.guessed ? ' class="guess" title="No marks found for this question: check it"' : ""}><input type="number" min="0" step="0.25" data-p="sections.${si}.groups.${gi}.points" value="${g.points}"></td>
+      <td><select data-p="sections.${si}.groups.${gi}.tool">${TOOLOPTS()}</select>${g.tool === "select" ? `<div class="small">Correct answers <input type="number" min="1" max="20" style="max-width:52px" data-p="sections.${si}.groups.${gi}.selCorrect" value="${g.selCorrect}">${g.opts ? ` of ${g.opts} options` : ""} (a guess: check)</div>` : ""}</td>
+      <td class="noprint" style="text-align:center"><button class="x" data-imp="del" data-si="${si}" data-gi="${gi}" title="Remove this row">×</button></td></tr>`).join("")).join("");
+  const total = P.sections.reduce((a, s) => a + s.groups.reduce((b, g) => b + num(g.count) * num(g.points), 0), 0);
+  const targets = `<option value="">Don’t use</option>` + P.sections.map((s, si) => s.groups.map((g, gi) => `<option value="${si}.${gi}">Section ${esc(s.name)} · ${esc(g.label)} (${fmt(num(g.points))} marks each)</option>`).join("")).join("");
+  const TT = { rubric: "Rubric", single: "Single-point rubric", anchors: "Levelled marking guide", holistic: "Checklist (holistic scale)" };
+  const toolsHTML = P.tools.length ? `<h3>Marking tools found</h3><table><tr><th style="width:26%">Found</th><th>What it holds</th><th style="width:36%">Use it for</th></tr>${P.tools.map((t, k) => `<tr>
+      <td><b>${TT[t.type]}</b><div class="small">${esc(t.file)}${t.ctx ? ` · near “${esc(t.ctx.slice(0, 50))}”` : ""}</div></td>
+      <td class="small">${t.criteria ? t.criteria.map(c => esc(c.name) + (c.marks ? ` (${fmt(c.marks)})` : "")).join(" · ") : t.anchors ? t.anchors.map((a, q) => `Level ${4 - q}: ${esc(a.slice(0, 60))}${a.length > 60 ? "…" : ""}`).join("<br>") : t.lookfors.map(esc).join(" · ")}</td>
+      <td><select data-p="tools.${k}.target">${targets}</select>${t.criteria && t.total ? `<div class="small">Out of ${fmt(t.total)}; the criteria are scaled to the question’s marks if they differ.</div>` : ""}</td></tr>`).join("")}</table>`
+    : `<p class="small">No rubric or levelled marking guide was found. If yours is in a separate file, drop it in with the exam.</p>`;
+  review.innerHTML = `<div class="imp-card">
+    <h2 style="margin-top:0">Check what was found</h2>
+    <p class="small">From ${P.files.map(n => `<b>${esc(n)}</b>`).join(", ")}. Change anything that’s wrong, then fill in the helper. Nothing changes until you do.</p>
+    <table style="max-width:660px">
+      <tr><td style="width:40%">Course code</td><td><input type="text" class="fill" data-p="course" value="${esc(code || "")}" style="max-width:120px;text-transform:uppercase"><div class="small">${f.codes.length ? `Found: ${f.codes.join(", ")}.` : "No course code found."} ${okc ? `<span class="ok">✓ ${esc(ci.title || "")}</span>` : ""}</div></td></tr>
+      <tr><td>Weight (% of the final mark)</td><td><input type="number" class="fill" data-p="weight" value="${esc(P.weight)}" style="max-width:90px"><div class="small">${f.weight !== null ? `Your exam says ${fmt(f.weight)}%.` : "Not stated in the exam."}${okc ? ` The DSBN guide says ${ci.weight}% for ${esc(code)}.` : ""}${f.weight !== null && okc && f.weight !== ci.weight ? ` <span class="warn">These differ: check which is current.</span>` : ""}</div></td></tr>
+      <tr><td>Design length (minutes)</td><td><input type="number" class="fill" data-p="len" value="${esc(P.len)}" style="max-width:90px"><div class="small">${f.len !== null ? `Your exam says ${esc(f.lenTxt || f.len + " minutes")}.` : "Not stated in the exam."}${okc && ci.len ? ` The DSBN guide says ${ci.len} minutes (maximum block ${ci.max}).` : ""}</div></td></tr>
+      <tr><td>Total marks</td><td><b>${fmt(total)}</b> in the rows below${f.total !== null ? `; the exam says ${f.total}${Math.abs(f.total - total) > 1e-6 ? ` <span class="warn">(check)</span>` : ` <span class="ok">✓</span>`}` : ""}.</td></tr>
+    </table>
+    <h3>Sections and questions</h3>
+    <div class="scroll"><table><tr><th style="width:9%">Section</th><th style="width:14%">Name</th><th>Kind of question<small>found in</small></th><th style="width:8%">How many</th><th style="width:9%">Marks each</th><th style="width:28%">Marked with</th><th class="noprint" style="width:28px"></th></tr>${rowsHTML}</table></div>
+    <div class="tools noprint"><button class="link" data-imp="addrow">+ Add a row</button><span class="small">Shaded marks weren’t written on the exam: check them.</span></div>
+    ${P.notes.length ? `<div class="checks">${P.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div>` : ""}
+    ${toolsHTML}
+    <div class="tools" style="margin-top:16px"><button class="btn" data-imp="apply">Fill in the helper</button><button class="link" data-imp="cancel">Cancel</button><span class="small">This replaces what’s on the Weighting and Marking tools pages. You can undo it.</span></div>
+  </div>`;
+  review.querySelectorAll("select[data-p]").forEach(el => { const v = getP(el.dataset.p); el.value = v ?? "" });
+  review.classList.remove("hidden");
+}
+const getP = path => path.split(".").reduce((o, k) => o == null ? o : o[k], P);
+function setP(path, v) { const k = path.split("."); let o = P; for (let i = 0; i < k.length - 1; i++) o = o[k[i]]; o[k[k.length - 1]] = v }
+review.addEventListener("input", e => { const p = e.target.dataset.p; if (!p) return; let v = e.target.value; if (e.target.type === "number") v = v === "" ? "" : parseFloat(v); if (p === "course") v = String(v).trim().toUpperCase(); setP(p, v);
+  if (p === "course") { const ci = courseInfo(v); if (ci && !ci.err) { P.weight = ci.weight; P.len = ci.len || P.len } renderReview(); const el = review.querySelector('[data-p="course"]'); el.focus(); el.setSelectionRange(99, 99) }
+  else if (/\.tool$/.test(p)) renderReview() });
+review.addEventListener("click", e => { const b = e.target.closest("button[data-imp]"); if (!b) return; const a = b.dataset.imp;
+  if (a === "cancel") { review.classList.add("hidden"); review.innerHTML = ""; P = null; stat.innerHTML = ""; return }
+  if (a === "del") { const s = P.sections[+b.dataset.si]; s.groups.splice(+b.dataset.gi, 1); if (!s.groups.length) P.sections.splice(+b.dataset.si, 1);
+    P.tools.forEach(t => { if (!t.target) return; const [x, y] = t.target.split(".").map(Number); if (x === +b.dataset.si && y === +b.dataset.gi) t.target = ""; else if (x === +b.dataset.si && y > +b.dataset.gi) t.target = `${x}.${y - 1}` }); renderReview(); return }
+  if (a === "addrow") { if (!P.sections.length) P.sections.push({ name: "A", title: "", groups: [] }); P.sections[P.sections.length - 1].groups.push({ label: "", count: 1, points: 1, tool: "", selCorrect: 4, from: [], guessed: true }); renderReview(); return }
+  if (a === "apply") applyP() });
+
+function applyP() {
+  undoState = JSON.stringify(S);
+  const secs = P.sections.filter(s => s.groups.length).map(s => section(String(s.name || "").trim() || "A", s.title, s.groups.map(g => { const G = group(g.label, num(g.count), num(g.points), g.tool); if (g.tool === "select") G.selCorrect = num(g.selCorrect) || 4; return G }), 0));
+  const pts = secs.flatMap(s => s.groups.map(g => num(g.points)));
+  let rounding = num(S.rounding) || 0.25;
+  if (pts.some(p => Math.abs(p - Math.round(p)) > 1e-9)) rounding = Math.min(rounding, pts.every(p => Math.abs(p * 2 - Math.round(p * 2)) < 1e-9) ? 0.5 : 0.25);
+  S = Object.assign(sample(), { course: P.course || "", examWeight: P.weight === "" ? 0 : num(P.weight), designMin: P.len === "" ? "" : num(P.len), rounding, mode: "points", unit: "final", showExample: false, sections: secs });
+  const used = [];
+  P.tools.forEach(t => {
+    if (!t.target) return; const [si, gi] = t.target.split(".").map(Number), G = (S.sections[si] || {}).groups ? S.sections[si].groups[gi] : null; if (!G) return;
+    G.tool = t.type; used.push(`${{ rubric: "the rubric", single: "the single-point rubric", anchors: "the levelled marking guide", holistic: "the checklist" }[t.type]} to Section ${S.sections[si].name} · ${G.label}`);
+    if (t.criteria) { G.criteria = t.criteria.map(c => { const x = crit(c.name, c.marks || 0); x.desc = c.desc.slice(); x.descPlus = c.descPlus || ""; return x }); G.add4plus = !!t.plus;
+      if (G.criteria.every(c => !num(c.marks))) G.criteria.forEach(c => c.marks = 1); scaleCriteria(G) }
+    if (t.anchors) G.anchors = t.anchors.slice();
+    if (t.lookfors) G.lookfors = t.lookfors.slice();
+  });
+  S.sections.forEach(s => s.groups.forEach(g => { if (usesCriteria(g) && !used.some(u => u.includes(g.label))) scaleCriteria(g) }));
+  renderAll(); saveNow();
+  review.classList.add("hidden"); review.innerHTML = "";
+  stat.innerHTML = `<span class="ok">✓ Filled in from ${P.files.map(esc).join(", ")}.</span> ${used.length ? `Added ${used.map(esc).join("; ")}. ` : ""}Check the questions below, then each marking tool on the Marking tools page. <button class="link" data-imp2="undo">Undo</button>`;
+  P = null;
+}
+stat.addEventListener("click", e => { const b = e.target.closest("[data-imp2=undo]"); if (!b || !undoState) return; S = JSON.parse(undoState); undoState = null; renderAll(); saveNow(); stat.innerHTML = "Undone: your earlier work is back." });
+
+/* ---------- getting files in ---------- */
+async function take(list) {
+  const files = [...list].filter(f => f && f.name); if (!files.length) return;
+  stat.innerHTML = `Reading ${files.map(f => esc(f.name)).join(", ")}…`;
+  const read = [], bad = [];
+  for (const f of files) { try { const blocks = await readFile(f); if (blocks.length) read.push({ name: f.name, blocks }); else bad.push(`${f.name} has no text the helper can read (a scanned PDF?).`) }
+    catch (e) { bad.push(/pdf\.js/.test(e.message) ? `${f.name}: reading PDFs needs an internet connection. Save it as Word (.docx), or paste its text.` : `${f.name} ${/^(can’t|isn’t)/.test(e.message) ? e.message : "couldn’t be read. Save it as Word (.docx) or PDF, or paste its text."}`) } }
+  if (!read.length) { stat.innerHTML = `<span class="bad">${bad.map(esc).join(" ")}</span>`; return }
+  start(read, bad);
+}
+function start(read, bad = []) {
+  let res; try { res = analyse(read) } catch (e) { console.error(e); stat.innerHTML = `<span class="bad">Something in this file tripped the reader. Try pasting the exam’s text instead.</span>`; return }
+  P = res; P.course = res.found.codes[0] || ""; const ci = P.course ? courseInfo(P.course) : null;
+  P.weight = ci && !ci.err ? ci.weight : res.found.weight ?? S.examWeight; P.len = ci && !ci.err && ci.len ? ci.len : res.found.len ?? "";
+  if (!res.sections.length) res.sections.push({ name: "A", title: "", groups: [{ label: "", count: 1, points: 1, tool: "", selCorrect: 4, from: [], guessed: true }] }), res.notes.unshift("No questions were recognised. Fill in the rows yourself, or try the Word version of the exam.");
+  if (res.found.codes.length > 1) res.notes.unshift(`More than one course code was found (${res.found.codes.join(", ")}). The first is used for the weight and design length; change it if needed.`);
+  stat.innerHTML = bad.length ? `<span class="warn">${bad.map(esc).join(" ")}</span>` : "";
+  renderReview(); review.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("importFile").addEventListener("change", e => { take(e.target.files); e.target.value = "" });
+$("importPasteBtn").addEventListener("click", () => { $("importPaste").classList.toggle("hidden"); $("importText").focus() });
+let pastedHTML = "";
+$("importText").addEventListener("paste", e => { pastedHTML = e.clipboardData && e.clipboardData.getData("text/html") || "" });
+$("importText").addEventListener("input", () => { if (!$("importText").value.trim()) pastedHTML = "" });
+$("importReadText").addEventListener("click", () => { const t = $("importText").value; if (!t.trim()) return;
+  const blocks = pastedHTML ? htmlBlocks(pastedHTML) : textBlocks(t); start([{ name: "the pasted text", blocks }]) });
+let depth = 0;
+document.addEventListener("dragenter", e => { if (![...(e.dataTransfer && e.dataTransfer.types || [])].includes("Files")) return; depth++; box.classList.add("over") });
+document.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; box.classList.remove("over") } });
+document.addEventListener("dragover", e => { if ([...(e.dataTransfer && e.dataTransfer.types || [])].includes("Files")) e.preventDefault() });
+document.addEventListener("drop", e => { if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); depth = 0; box.classList.remove("over");
+  document.querySelector('.tab[data-tab="1"]').click(); take(e.dataTransfer.files) });
+window.__examImport = { analyse, docxBlocks, htmlBlocks, textBlocks, readFile };   /* for testing */
+})();
 </script>
 </body>
 </html>
