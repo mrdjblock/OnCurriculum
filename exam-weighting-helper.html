@@ -98,6 +98,7 @@ td.guess { background: #fef7e0 }
     <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
     <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
     <div id="importStatus" class="small" style="margin-top:6px"></div>
+    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 3 · 30 November 2026</div>
   </div>
   <div id="importReview" class="hidden noprint"></div>
 
@@ -975,7 +976,7 @@ const box = $("importBox"), stat = $("importStatus"), review = $("importReview")
 let P = null, undoState = null;   /* P: what was found, edited in the review before it's applied */
 
 /* ---------- reading files into blocks: { t: "p", s } or { t: "tbl", rows: [[cell text]] } ---------- */
-async function inflateRaw(u8) { const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw")); return new Uint8Array(await new Response(s).arrayBuffer()) }
+async function inflateRaw(u8) { if (typeof DecompressionStream === "undefined") throw new Error("old browser"); const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw")); return new Uint8Array(await new Response(s).arrayBuffer()) }
 async function unzip(buf, want) {
   const dv = new DataView(buf), u8 = new Uint8Array(buf); let e = -1;
   for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break }
@@ -1377,18 +1378,19 @@ async function take(list) {
   stat.innerHTML = `Reading ${files.map(f => esc(f.name)).join(", ")}…`;
   const read = [], bad = [];
   for (const f of files) { try { const blocks = await readFile(f); if (blocks.length) read.push({ name: f.name, blocks }); else bad.push(`${f.name} has no text the helper can read (a scanned PDF?).`) }
-    catch (e) { bad.push(/pdf\.js/.test(e.message) ? `${f.name}: reading PDFs needs an internet connection. Save it as Word (.docx), or paste its text.` : `${f.name} ${/^(can’t|isn’t)/.test(e.message) ? e.message : "couldn’t be read. Save it as Word (.docx) or PDF, or paste its text."}`) } }
+    catch (e) { console.error(e); bad.push(/old browser/.test(e.message) ? `${f.name}: this browser is too old to open Word files. Update it (Chrome, Edge, Firefox or Safari 16.4 or later), or paste the exam’s text.` : /pdf\.js/.test(e.message) ? `${f.name}: reading PDFs needs an internet connection. Save it as Word (.docx), or paste its text.` : `${f.name} ${/^(can’t|isn’t)/.test(e.message) ? e.message : "couldn’t be read. Save it as Word (.docx) or PDF, or paste its text."}`) } }
   if (!read.length) { stat.innerHTML = `<span class="bad">${bad.map(esc).join(" ")}</span>`; return }
   start(read, bad);
 }
 function start(read, bad = []) {
-  let res; try { res = analyse(read) } catch (e) { console.error(e); stat.innerHTML = `<span class="bad">Something in this file tripped the reader. Try pasting the exam’s text instead.</span>`; return }
+  let res; try { res = analyse(read) } catch (e) { console.error(e); stat.innerHTML = `<span class="bad">Something in this file tripped the reader (${esc(e.message)}). Try pasting the exam’s text instead.</span>`; return }
   P = res; P.course = res.found.codes[0] || ""; const ci = P.course ? courseInfo(P.course) : null;
   P.weight = ci && !ci.err ? ci.weight : res.found.weight ?? S.examWeight; P.len = ci && !ci.err && ci.len ? ci.len : res.found.len ?? "";
   if (!res.sections.length) res.sections.push({ name: "A", title: "", groups: [{ label: "", count: 1, points: 1, tool: "", selCorrect: 4, from: [], guessed: true }] }), res.notes.unshift("No questions were recognised. Fill in the rows yourself, or try the Word version of the exam.");
   if (res.found.codes.length > 1) res.notes.unshift(`More than one course code was found (${res.found.codes.join(", ")}). The first is used for the weight and design length; change it if needed.`);
   P.tools.forEach(t => { if (t.target) { const [x, y] = t.target.split(".").map(Number); if (P.sections[x] && P.sections[x].groups[y]) P.sections[x].groups[y].tool = t.type } });
-  stat.innerHTML = bad.length ? `<span class="warn">${bad.map(esc).join(" ")}</span>` : "";
+  const nq = res.sections.reduce((a, s) => a + s.groups.reduce((b, g) => b + (g.from || []).length, 0), 0), nb = read.reduce((a, f) => a + f.blocks.length, 0);
+  stat.innerHTML = (bad.length ? `<span class="warn">${bad.map(esc).join(" ")}</span> ` : "") + `Read ${nb} paragraphs and tables; found ${res.sections.length} section${res.sections.length === 1 ? "" : "s"} and ${nq} question${nq === 1 ? "" : "s"}. Check them below.`;
   renderReview(); review.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 $("importFile").addEventListener("change", e => { take(e.target.files); e.target.value = "" });
