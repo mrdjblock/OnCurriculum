@@ -103,7 +103,7 @@ td.guess { background: #fef7e0 }
     <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
     <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
     <div id="importStatus" class="small" style="margin-top:6px"></div>
-    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 11 · 1 December 2026</div>
+    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 12 · 1 December 2026</div>
   </div>
   <div id="importReview" class="hidden noprint"></div>
 
@@ -187,7 +187,7 @@ const ROUNDNAME = { 1: "whole marks", 0.5: "half marks", 0.25: "quarter marks", 
 
 const crit = (name, marks) => ({ id: nid(), name, marks, desc: ["", "", "", ""], descPlus: "", lo: "", hi: "" });
 function group(label, count, points, tool) {
-  return { id: nid(), label, count, points, tool: tool || "", add4plus: false, stripWords: false, toolMarks: null, lookfors: ["", ""], criteria: [crit(label || "Response", points)], anchors: ["", "", "", ""], selCorrect: 4, selRule: "cancel", selManual: ["", "", "", ""] };
+  return { id: nid(), label, count, points, tool: tool || "", steps: [], add4plus: false, stripWords: false, toolMarks: null, lookfors: ["", ""], criteria: [crit(label || "Response", points)], anchors: ["", "", "", ""], selCorrect: 4, selRule: "cancel", selManual: ["", "", "", ""] };
 }
 const section = (name, title, groups, weight) => ({ id: nid(), name, title, groups, weight, keyMin: "" });
 function sample() {
@@ -212,7 +212,8 @@ function loadSaved() {
   } catch (e) { return null }
 }
 let saveT = 0;
-const saveNow = () => { clearTimeout(saveT); try { localStorage.setItem(SAVEKEY, JSON.stringify(S)) } catch (e) {} };
+const saveNow = () => { clearTimeout(saveT); try { localStorage.setItem(SAVEKEY, JSON.stringify(S)) } catch (e) {
+    try { localStorage.setItem(SAVEKEY, JSON.stringify(S).replace(/<img src=\\"data:[^"\\]*\\"/g, '<img alt=\\"\\"')); if (!saveNow.warned) { saveNow.warned = true; const st = document.getElementById("importStatus"); if (st) st.insertAdjacentHTML("beforeend", ` <span class="warn">The pictures are too large to keep in this browser: they show until you close the page, so copy the exam document before you leave.</span>`) } } catch (e2) {} } };
 const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 300) };
 let S = loadSaved() || sample(); S.showExample = false;   /* the filled-in example option was removed */
 
@@ -371,10 +372,10 @@ const DS = {
 const allGroups = () => { const o = []; S.sections.forEach((s, i) => s.groups.forEach((g, j) => o.push({ s, g, i, j }))); return o };
 const usesCriteria = g => g.tool === "rubric" || g.tool === "likert" || g.tool === "single";
 /* marks the tool is built on: criteria tools = sum of criteria; others = their own marks box (follows the question until changed) */
-const toolMarks = g => usesCriteria(g) ? g.criteria.reduce((a, c) => a + num(c.marks), 0) : (g.toolMarks === null || g.toolMarks === undefined || g.toolMarks === "" ? num(g.points) : num(g.toolMarks));
+const toolMarks = g => g.tool === "steps" && Array.isArray(g.steps) && g.steps.length ? r2(g.steps.reduce((a, s) => a + num(s.marks), 0)) : usesCriteria(g) ? g.criteria.reduce((a, c) => a + num(c.marks), 0) : (g.toolMarks === null || g.toolMarks === undefined || g.toolMarks === "" ? num(g.points) : num(g.toolMarks));
 const TOOLNAME = { rw: "right or wrong", select: "select-all scoring (partial credit)", rubric: "a rubric (criteria × levels)", single: "a single-point rubric (Level 3 described)",
-                   anchors: "points with anchor marks", likert: "a Likert scale (tick a box on each line)", holistic: "a holistic scale (one level for the whole response)" };
-const COPYNAME = { rubric: "Copy rubric", single: "Copy single-point rubric", select: "Copy scoring guide", anchors: "Copy marking guide", likert: "Copy Likert scale", holistic: "Copy holistic scale" };
+                   anchors: "points with anchor marks", steps: "marks for each step (show your work)", likert: "a Likert scale (tick a box on each line)", holistic: "a holistic scale (one level for the whole response)" };
+const COPYNAME = { steps: "Copy marking scheme", rubric: "Copy rubric", single: "Copy single-point rubric", select: "Copy scoring guide", anchors: "Copy marking guide", likert: "Copy Likert scale", holistic: "Copy holistic scale" };
 
 /* select-all: net correct picks (correct minus wrong) → level → mark, spread across the achievement chart */
 function selTable(g) {
@@ -431,8 +432,18 @@ const stepTxt = v => Array.isArray(v) ? (v[0] === v[1] ? fmt(v[0]) : fmt(v[0]) +
 function marksBox(g, i, j) {
   const base = `sections.${i}.groups.${j}`;
   if (usesCriteria(g)) return `<p class="small">This ${g.tool === "rubric" ? "rubric" : "scale"} adds to <b id="tm${g.id}"></b>. Change it through each criterion’s marks below.</p>`;
+  if (g.tool === "steps") return `<p class="small">The steps add to <b id="tm${g.id}"></b>. Change it through each step’s marks below.</p>`;
   return `<p>${g.tool === "rw" ? "Marks for each correct answer" : g.tool === "select" ? "This question is out of" : "Marks this tool is out of"} <input type="number" class="fill" style="max-width:80px" min="0" step="0.5" data-k="${base}.toolMarks" value="${esc(toolMarks(g))}"></p>`;
 }
+/* marks for each step: the usual way a worked math answer is marked. The marks add up; there are no levels to place. */
+function defaultSteps(N) {
+  N = num(N); if (N <= 0) return [{ desc: "Correct answer", marks: 1 }];
+  if (N <= 1) return [{ desc: "Correct answer", marks: N }];
+  if (N <= 2) return [{ desc: "Correct method or set-up shown", marks: N - 1 }, { desc: "Correct final answer", marks: 1 }];
+  if (N < 5) return [{ desc: "Set-up: the formula, diagram or equation", marks: 1 }, { desc: "Work shown and correct", marks: r2(N - 2) }, { desc: "Correct final answer, with units", marks: 1 }];
+  return [{ desc: "Set-up: the formula, diagram or equation", marks: 1 }, { desc: "Work shown and correct", marks: r2(N - 3) }, { desc: "Correct final answer, with units", marks: 1 }, { desc: "Communication: clear steps, correct notation and a concluding statement", marks: 1 }];
+}
+const ensureSteps = g => { if (g.tool === "steps" && (!Array.isArray(g.steps) || !g.steps.length)) { g.steps = defaultSteps(num(g.points)); g.stepsAuto = true } return g };
 /* rubric columns, highest first; 5 = 4+ */
 const rubricCols = g => (g.add4plus ? [[5, "Level 4+ (90–100%)"], [4, "Level 4 (80–89%)"]] : [[4, "Level 4 (80–100%)"]]).concat([[3, "Level 3 (70–79%)"], [2, "Level 2 (60–69%)"], [1, "Level 1 (50–59%)"]]);
 const mkTxt = v => Array.isArray(v) && v[0] !== v[1] ? stepTxt(v) + " Marks" : MarksWord(Array.isArray(v) ? v[0] : v);
@@ -460,7 +471,14 @@ function renderTools0() {
   el.innerHTML = gs.map(({ s, g, i, j }) => {
     const base = `sections.${i}.groups.${j}`;
     let edit = "";
-    if (g.tool === "rubric") {
+    if (g.tool === "steps") { ensureSteps(g);
+      edit = `<p class="small">For questions where students show their work. List the steps you’ll look for and the marks each one earns. A student earns the marks for each step shown correctly, so a wrong final answer can still earn the marks for correct work.</p>
+        <table><tr><th>Step</th><th style="width:16%">Marks</th><th class="noprint" style="width:30px"></th></tr>
+        ${g.steps.map((st, k) => `<tr><td><textarea rows="1" placeholder="e.g. Substitutes the values into the formula" data-k="${base}.steps.${k}.desc" style="min-height:0">${esc(st.desc)}</textarea></td>
+          <td><input type="number" class="fill" style="max-width:70px" min="0" step="0.5" data-k="${base}.steps.${k}.marks" value="${esc(st.marks)}"></td>
+          <td class="noprint" style="text-align:center">${g.steps.length > 1 ? `<button class="x" title="Remove step" data-act="delStep" data-i="${i}" data-j="${j}" data-k2="${k}">×</button>` : ""}</td></tr>`).join("")}</table>
+        <div class="tools noprint"><button class="link" data-act="addStep" data-i="${i}" data-j="${j}">+ Add a step</button><button class="link" data-act="resetSteps" data-i="${i}" data-j="${j}">Start from the usual steps</button></div>`;
+    } else if (g.tool === "rubric") {
       const cols = rubricCols(g);
       edit = `<table><tr><th style="width:${g.add4plus ? 20 : 24}%">Criteria</th>${cols.map(([, h]) => `<th>${h}</th>`).join("")}</tr>
         ${g.criteria.map((c, k) => `<tr><td class="c1">${critNameCell(g, c, k, base, i, j)}</td>
@@ -518,7 +536,7 @@ function renderTools0() {
       ${g.tool ? `<div class="noprint">${marksBox(g, i, j)}</div>` : ""}
       <div class="scroll">${edit}</div>
       <div id="tf${g.id}"></div>
-      ${g.tool && g.tool !== "rw" ? `<div class="tools noprint"><button class="btn" data-copy="tool" data-g="${g.id}">${COPYNAME[g.tool]}</button><span class="small">${g.tool === "select" ? "For markers. Put the student line below on the exam instead." : "Paste it into the exam so students can see how they’ll be marked."}</span></div>` : ""}
+      ${g.tool && g.tool !== "rw" ? `<div class="tools noprint"><button class="btn" data-copy="tool" data-g="${g.id}">${COPYNAME[g.tool]}</button><span class="small">${g.tool === "select" ? "For markers. Put the student line below on the exam instead." : g.tool === "steps" ? "For markers. The exam document lists the steps in one line under the questions." : "Paste it into the exam so students can see how they’ll be marked."}</span></div>` : ""}
       ${short ? `<p style="margin:18px 0 4px"><b>${{ anchors: "Short version", holistic: "Student checklist", select: "Student line" }[g.tool]}</b> <span class="small">${{ anchors: "A one-line strip for when space on the exam is tight.", holistic: "Place it under the question so students can check their work before handing in.", select: "Place it under the question so students know how it’s marked." }[g.tool]}</span></p>
         <div id="sv${g.id}"></div>
         <div class="tools noprint"><button class="btn" data-copy="strip" data-g="${g.id}">${{ anchors: "Copy short version", holistic: "Copy checklist", select: "Copy student line" }[g.tool]}</button>
@@ -531,6 +549,7 @@ function toolSummary(g) {
   if (Math.abs(N - num(g.points)) > 1e-9) flags.push(`This tool is out of ${marksWord(N)}, but the question is worth ${marksWord(num(g.points))} on the Weighting page.`);
   if (!g.tool) return { N, flags: [], none: true };
   if (g.tool === "rw") return { N, flags, rw: true };
+  if (g.tool === "steps") return { N, flags, stepsTool: true };
   if (g.tool === "select") {
     const t = selTable(g);
     t.flags.forEach(L => flags.push(`Level ${L} can’t land inside its range with ${ROUNDNAME[r]}.`));
@@ -579,6 +598,7 @@ function refresh2() {
     const mism = Math.abs(N - num(g.points)) > 1e-9 ? ` <span class="warn">The tool is out of ${marksWord(N)}, not ${marksWord(num(g.points))}.</span>` : "";
     if (ts.none) { parts.push(`<p>${name}: <span class="muted">no marking tool chosen yet.</span></p>`); return }
     if (ts.rw) { parts.push(`<p>${name}: marked right or wrong, ${marksWord(N)} for each correct answer.${mism}</p>`); return }
+    if (ts.stepsTool) { ensureSteps(g); parts.push(`<p>${name}: marked for each step shown: ${g.steps.map(st => `${esc(String(st.desc || "a step").trim().replace(/[.:]$/, "").toLowerCase())} (${fmt(num(st.marks))})`).join(", ")}. The marks add up to ${marksWord(N)}; there are no levels to place, so every mark from 0 to ${fmt(N)} can be earned.${mism}</p>`); return }
     if (ts.sel) { const t = ts.sel, warn = ts.flags.filter(x => !/^This tool is out of/.test(x));
       parts.push(`<p>${name}: marked with select-all scoring. ${t.manual ? `The teacher set the right and wrong picks for each level. ${t.rows.map(x => `Level ${x.L}${x.txt.trim() ? ` (${esc(x.txt.trim())})` : ""} earns ${Array.isArray(x.m) ? fmt(x.m[0]) + "–" + fmt(x.m[1]) : fmt(x.m)}`).join(", ")}; a blank response earns 0.` : `There are ${t.C} correct answers, and each wrong pick cancels a correct one. ${t.rows.map(x => `${selPick(x, t.C)} earns ${fmt(x.m)} (Level ${x.L})`).join(", ")}; none earns 0.`} ${warn.length ? `<span class="warn">To check: ${warn.join(" ")}</span>` : "Every level lands inside its achievement chart range."}${mism}</p>`); return }
     const nLook = g.lookfors.filter(x => x.trim()).length, plus = plusOn(g);
@@ -618,6 +638,12 @@ function toolCopyHTML(gid, prefix = "") {
   const hit = allGroups().find(x => x.g.id === gid); if (!hit) return "";
   const { g } = hit, ts = toolSummary(g), r = num(S.rounding), N = toolMarks(g);
   const { TH, TD, T0, note } = DS, title = t => DS.title(prefix + t);
+  if (g.tool === "steps") { ensureSteps(g);
+    return title(`Marking scheme: ${esc(g.label || "Problem")} (${MarksWord(N)})`) + `<table style="border-collapse:collapse;width:6.5in">` +
+      `<tr><th style="${TH};width:5.3in">Step</th><th style="${TH};width:1.2in">Marks</th></tr>` +
+      g.steps.map(st => `<tr><td style="${TD};width:5.3in">${ml(st.desc || "")}</td><td style="${TD};width:1.2in">${fmt(num(st.marks))}</td></tr>`).join("") +
+      `<tr><td style="${TD};width:5.3in"><b>Total</b></td><td style="${TD};width:1.2in"><b>${fmt(N)}</b></td></tr></table>` +
+      note("Give the marks for each step shown correctly. A blank response earns 0.") }
   if (g.tool === "rubric") {
     const cols = rubricCols(g), w = g.add4plus ? "0.97in" : "1.16in";
     return title(`Rubric: ${esc(g.label || "Response")} (${MarksWord(N)})`) + T0 +
@@ -695,6 +721,7 @@ function examDocHTML() {
       else if (g.tool === "anchors") h += DS.title(`${pre}Marking guide: ${esc(g.label || "Response")} (${MarksWord(toolMarks(g))})`) + stripHTML(g);
       else if (g.tool === "select") h += stripHTML(g);
       else if (g.tool === "holistic") h += toolCopyHTML(g.id, pre) + `<p style="margin:6pt 0 0;font-size:1pt"><span style="font-size:1pt">&nbsp;</span></p>` + stripHTML(g);
+      else if (g.tool === "steps") { ensureSteps(g); h += DS.para(`Marked for each step shown: ${g.steps.map(st => `${esc(String(st.desc || "a step").trim().replace(/[.:]$/, ""))} (${fmt(num(st.marks))})`).join(" · ")}`, "font-family:Arial;font-size:10pt;color:#000000", "margin:0 0 8pt") }
       else if (g.tool !== "rw") h += toolCopyHTML(g.id, pre);
     });
   });
@@ -705,13 +732,15 @@ function contentHTML(items) {
   if (!items.length) return "";
   const TD = "border:1px solid #000000;padding:4pt 6pt;vertical-align:top;font-family:Arial;font-size:11pt;color:#000000";
   const dark = f => { const n = parseInt(f, 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 128 };
-  return items.map(it => it.t === "tbl"
+  const tabs = t => t.replace(/(?:&emsp;)+/g, m => "&nbsp;".repeat(Math.min(m.length / 6, 8) * 3) + " ");   /* tabs that spread a), b), c) across the line */
+  const space = it => it.gap > 1 ? DS.para("&nbsp;", "font-family:Arial;font-size:12pt", "margin:0").repeat(Math.min(it.gap - 1, 24)) : "";   /* the blank lines left for working */
+  return items.map(it => (it.t === "tbl"
     ? `<table style="border-collapse:collapse;width:6.5in;margin:4pt 0 10pt">${it.rows.map((r, ri) => `<tr>${r.map((c, ci) => { const f = it.fills && it.fills[ri] && it.fills[ri][ci], hc = it.hrows && it.hrows[ri] ? it.hrows[ri][ci] : null, bold = ri === 0 && it.head;
         return `<td style="${TD}${f ? `;background:#${f}${dark(f) ? ";color:#ffffff" : ""}` : ""}"><span style="font-family:Arial;font-size:10.5pt${f && dark(f) ? ";color:#ffffff" : ""}">${bold ? "<b>" : ""}${hc != null ? hc : esc(c).replace(/\n/g, "<br>")}${bold ? "</b>" : ""}${!c ? "&nbsp;" : ""}</span></td>` }).join("")}</tr>`).join("")}</table>`
     : it.ln != null ? `<table style="border-collapse:collapse;border:none;margin:0 0 ${/line-height:2/.test(it.st || "") ? "12pt" : "8pt"}"><tr><td style="border:none;width:0.6in;padding:0 0.15in 0 0;vertical-align:top;text-align:right;font-family:Arial;font-size:10pt;color:#777777;line-height:${/line-height:2/.test(it.st || "") ? "2.4" : "1.38"}">${it.ln}</td><td style="border:none;padding:0;vertical-align:top;font-family:Arial;font-size:12pt;color:#000000;white-space:nowrap;line-height:${/line-height:2/.test(it.st || "") ? "2" : "1.15"}">${it.html}</td></tr></table>`   /* a passage with its line numbers */
     : it.h ? DS.para(`<b>${esc(it.s)}</b>`, "font-family:Arial;font-size:14pt;color:#000000", `margin:14pt 0 8pt${it.st ? ";" + it.st : ""}`)
     : !it.b && !it.html && it.s.split(/\s+/).length <= 4 && !/[.?!:;,]$/.test(it.s) ? DS.para(`<i>${esc(it.s)}</i>`, "font-family:Arial;font-size:12pt;color:#000000", "margin:10pt 0 4pt")
-    : DS.para((it.b && !it.html ? "<b>" : "") + (it.html ? it.html.replace(/(&emsp;)+/g, " &nbsp; ") : esc(it.s).replace(/\t+/g, " &nbsp; ")) + (it.b && !it.html ? "</b>" : ""), "font-family:Arial;font-size:12pt;color:#000000", `margin:${it.b ? "8pt" : "0"} 0 8pt;line-height:1.15${it.st ? ";" + it.st : ""}`)).join("");
+    : DS.para((it.b && !it.html ? "<b>" : "") + (it.html ? tabs(it.html) : esc(it.s).replace(/\t+/g, " &nbsp; ")) + (it.b && !it.html ? "</b>" : ""), "font-family:Arial;font-size:12pt;color:#000000", `margin:${it.b ? "8pt" : "0"} 0 8pt;line-height:1.15${it.st ? ";" + it.st : ""}`)) + space(it)).join("");
 }
 function renderDoc() { const di = document.getElementById("docImported"); if (di) di.innerHTML = S.imported && S.sections.some(s => (s.content || []).length || (s.instructions || []).length) ? `<span class="ok">✓</span> The instructions, questions, passages and tables from <b>${esc(S.imported)}</b> are in place under each section. Pictures and diagrams aren’t copied: paste those in after you copy.` : ""; const el = document.getElementById("docPreview"); if (el && !document.getElementById("page3").classList.contains("hidden")) el.innerHTML = examDocHTML().replace(/<br clear="all" style="page-break-before:always">/g, `<div class="pgbrk">new page</div>`) }
 function sumCopyHTML(blank) {
@@ -868,6 +897,8 @@ function carryOver(g, from, to) {
 }
 function scaleCriteria(g) {   /* "keep the question's marks": bring the tool back to them */
   const N = num(g.points), r = num(S.rounding);
+  if (g.tool === "steps") { ensureSteps(g); const sum = g.steps.reduce((a, s) => a + num(s.marks), 0); if (!sum) { g.steps[0].marks = N; return }
+    g.steps.forEach(s => s.marks = r2(Math.max(0, roundTo(num(s.marks) * N / sum, r)))); const d = r2(N - g.steps.reduce((a, s) => a + num(s.marks), 0)); if (d) { const big = g.steps.reduce((a, s) => num(s.marks) > num(a.marks) ? s : a); big.marks = r2(num(big.marks) + d) } return }
   if (!usesCriteria(g)) { g.toolMarks = null; return }
   const sumM = g.criteria.reduce((a, c) => a + num(c.marks), 0);
   if (!sumM) { g.criteria.forEach((c, k) => c.marks = k === 0 ? N : 0); return }
@@ -966,7 +997,8 @@ document.addEventListener("input", e => {
   if (t.dataset.struct || k === "rounding") { renderTools(); refresh1(); refresh2(true); return }
   if (/^sections\.\d+\.name$/.test(k)) { renderSTable(); renderTools(); refresh2(true) }
   const m = k.match(/^sections\.(\d+)\.groups\.(\d+)\.(points|label|count)$/);
-  if (m) { const g = S.sections[m[1]].groups[m[2]]; if (m[3] === "points") { g.toolMarks = null; if (g.criteria.length === 1) g.criteria[0].marks = g.points } renderTools(); refresh2(true) }
+  if (/\.steps\.\d+\./.test(k)) { const sm = k.match(/^sections\.(\d+)\.groups\.(\d+)/); S.sections[sm[1]].groups[sm[2]].stepsAuto = false }   /* the teacher's own steps are kept from now on */
+  if (m) { const g = S.sections[m[1]].groups[m[2]]; if (m[3] === "points") { g.toolMarks = null; if (g.criteria.length === 1) g.criteria[0].marks = g.points; if (g.tool === "steps" && g.stepsAuto) g.steps = defaultSteps(num(g.points)) } renderTools(); refresh2(true) }
   refresh1(); refresh2(false);
 });
 document.addEventListener("click", e => {
@@ -989,6 +1021,9 @@ document.addEventListener("click", e => {
   if (a === "quarter") { S.rounding = 0.25; renderAll(); return }
   if (a === "rec") { const o = (RECS[+b.dataset.g] || [])[+b.dataset.n || 0]; if (o) { o.apply(); renderAll() } return }
   if (a === "useSum") { const g = S.sections[i].groups[j]; g.points = r2(toolMarks(g)); g.toolMarks = null; renderAll(); return }
+  if (a === "addStep") { const g = ensureSteps(S.sections[i].groups[j]); g.steps.push({ desc: "", marks: 1 }); g.stepsAuto = false; renderTools(); refresh1(); refresh2(true); return }
+  if (a === "delStep") { const g = S.sections[i].groups[j]; if (g.steps.length > 1) { g.steps.splice(+b.dataset.k2, 1); g.stepsAuto = false; renderTools(); refresh1(); refresh2(true) } return }
+  if (a === "resetSteps") { const g = S.sections[i].groups[j]; g.steps = defaultSteps(num(g.points)); g.stepsAuto = true; renderTools(); refresh1(); refresh2(true); return }
   if (a === "addLook") { S.sections[i].groups[j].lookfors.push(""); renderTools(); refresh2(true); return }
   if (a === "delLook") { const g = S.sections[i].groups[j]; if (g.lookfors.length > 1) { g.lookfors.splice(+b.dataset.k2, 1); renderTools(); refresh2(true) } return }
   if (a === "scaleCrit") { scaleCriteria(S.sections[i].groups[j]); renderTools(); refresh2(true); refresh1(); return }
@@ -1058,34 +1093,47 @@ function numberer(numXml) {
     return d.text.replace(/%(\d)/g, (m, k) => { const L = String(+k - 1), dd = (defs[numId] || {})[L] || d; return F(dd.fmt, c[L] ?? dd.start) }) + " " };
 }
 const escH = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-function docxBlocks(xml, numXml) {
+function docxBlocks(xml, numXml, pics = new Set()) {
   const doc = new DOMParser().parseFromString(xml, "application/xml"), out = [], numFor = numberer(numXml);
   const kid = (n, ln) => n && [...n.childNodes].find(c => c.nodeType === 1 && c.localName === ln);
   const kids = (n, ln) => [...n.childNodes].filter(c => c.nodeType === 1 && c.localName === ln);
   const val = e => e ? e.getAttribute("w:val") : null, on = e => !!e && !/^(0|false|none)$/i.test(val(e) || "");
   const prefix = p => { const np = kid(kid(p, "pPr"), "numPr"); if (!np) return ""; const id = val(kid(np, "numId")); return id && id !== "0" ? numFor(id, val(kid(np, "ilvl")) || "0") : "" };
   /* a paragraph as plain text (for reading the exam) and as HTML (for the exam document): bold, italic, underline, alignment, indent */
-  const para = p => { let s = "", h = "";
-    const add = (t, f) => { s += t; let x = escH(t).replace(/\t/g, "&emsp;"); if (f.u) x = `<u>${x}</u>`; if (f.i) x = `<i>${x}</i>`; if (f.b) x = `<b>${x}</b>`; h += x };
-    const run = (r, f0) => { const rp = kid(r, "rPr"), f = rp ? { b: on(kid(rp, "b")), i: on(kid(rp, "i")), u: on(kid(rp, "u")) } : f0;
+  const para = p => { let s = "", h = "", hasPic = false;
+    const SUP = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻", "+": "⁺", "n": "ⁿ" }, SUB = { "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉" };
+    const add = (t, f) => { s += f.va === "superscript" && [...t].every(ch => SUP[ch]) ? [...t].map(ch => SUP[ch]).join("") : f.va === "subscript" && [...t].every(ch => SUB[ch]) ? [...t].map(ch => SUB[ch]).join("") : f.va === "superscript" && t.trim() ? "^" + t : t;
+      let x = escH(t).replace(/\t/g, "&emsp;"); if (f.va === "superscript") x = `<sup>${x}</sup>`; else if (f.va === "subscript") x = `<sub>${x}</sub>`; if (f.u) x = `<u>${x}</u>`; if (f.i) x = `<i>${x}</i>`; if (f.b) x = `<b>${x}</b>`; h += x };
+    /* pictures: a placeholder now, filled in with the picture once the file's media is read */
+    const pic = (rid, wPt, hPt) => { if (!rid) return; pics.add(rid); h += `<img data-rid="${rid}" alt="" style="width:${Math.round(wPt)}pt;height:${Math.round(hPt)}pt;vertical-align:middle">`; hasPic = true };
+    const picsIn = c => { const ext = c.getElementsByTagNameNS("*", "extent")[0], cx = ext ? +ext.getAttribute("cx") / 12700 : 0, cy = ext ? +ext.getAttribute("cy") / 12700 : 0;
+      const blips = [...c.getElementsByTagNameNS("*", "blip")].slice(0, 4); blips.forEach(b => pic(b.getAttribute("r:embed") || b.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed"), cx / blips.length || 100, cy || 80));
+      [...c.getElementsByTagNameNS("*", "imagedata")].slice(0, 4).forEach(im => { const sh = im.parentNode, st = (sh && sh.getAttribute && sh.getAttribute("style")) || "", w = (st.match(/width:\s*([\d.]+)pt/) || [])[1], hh = (st.match(/height:\s*([\d.]+)pt/) || [])[1];
+        pic(im.getAttribute("r:id") || im.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id"), +w || 100, +hh || 40) }) };
+    const run = (r, f0) => { const rp = kid(r, "rPr"), rf = kid(rp, "rFonts"), f = rp ? { b: on(kid(rp, "b")), i: on(kid(rp, "i")), u: on(kid(rp, "u")), va: val(kid(rp, "vertAlign")), sym: !!rf && /symbol/i.test((rf.getAttribute("w:ascii") || "") + (rf.getAttribute("w:hAnsi") || "")), wp: !!rf && /wp math/i.test(rf.getAttribute("w:ascii") || "") } : f0;
+      const symTxt = t => [...t].map(c => { const k = c.charCodeAt(0), ch = k >= 0xF000 ? String.fromCharCode(k - 0xF000) : c; return SYMBOL[ch] || ch }).join("");   /* text typed in the Symbol font: angle signs, Greek letters */
       for (const c of r.childNodes) { if (c.nodeType !== 1) continue; const ln = c.localName;
-        if (ln === "t") add(c.textContent, f); else if (ln === "tab") add("\t", f); else if (ln === "br" || ln === "cr") { s += " "; h += "<br>" }
-        else if (ln === "sym") add(BOXSYM.test(c.getAttribute("w:char") || "") ? "☐" : " ", f);
+        if (ln === "t") add(f.sym ? symTxt(c.textContent) : f.wp ? [...c.textContent].map(ch => ({ 0xaa: "△", 0xca: "∠", 0x45: "°" })[ch.charCodeAt(0) & 0xff] || "").join("") : c.textContent, f); else if (ln === "tab") add("\t", f); else if (ln === "drawing" || ln === "pict" || ln === "object") picsIn(c); else if (ln === "AlternateContent") { const ch = kid(c, "Choice") || kid(c, "Fallback"); if (ch) picsIn(ch) } else if (ln === "br" || ln === "cr") { s += " "; h += "<br>" }
+        else if (ln === "sym") { const code = c.getAttribute("w:char") || ""; add(BOXSYM.test(code) ? "☐" : /symbol/i.test(c.getAttribute("w:font") || "") ? (SYMBOL[String.fromCharCode(parseInt(code, 16) & 0xff)] || " ") : " ", f) }
         else if (ln === "checkBox" || ln === "checkbox") add("☐", f) } };
     const walk = n => { for (const c of n.childNodes) { if (c.nodeType !== 1) continue; const ln = c.localName;
-        if (ln === "r") run(c, {}); else if (!/^(pPr|rPr|del|instrText|delText|tbl|drawing|pict)$/.test(ln)) walk(c) } };
+        if (ln === "r") run(c, {}); else if (/^(drawing|pict|object)$/.test(ln)) picsIn(c); else if (!/^(pPr|rPr|del|instrText|delText|tbl|Fallback)$/.test(ln)) walk(c) } };
     walk(p);
-    if (!s.trim()) return { s, h: "" };
+    if (!s.trim() && !hasPic) return { s, h: "" };
     const pf = prefix(p), pPr = kid(p, "pPr"), jc = val(kid(pPr, "jc")), ind = kid(pPr, "ind"), left = ind ? +(ind.getAttribute("w:left") || ind.getAttribute("w:start") || 0) : 0;
+    const hang = ind ? +(ind.getAttribute("w:hanging") || 0) : 0, first = ind ? +(ind.getAttribute("w:firstLine") || 0) : 0;
     const st = []; if (/center|right/.test(jc || "")) st.push(`text-align:${jc === "center" ? "center" : "right"}`); if (left > 0) st.push(`margin-left:${Math.round(left / 20)}pt`);
+    if (hang > 0 && left > 0) st.push(`text-indent:-${Math.round(Math.min(hang, left) / 20)}pt`); else if (first > 0) st.push(`text-indent:${Math.round(first / 20)}pt`);   /* hanging indents line up the text after "1." or "_____" */
     const sp = kid(pPr, "spacing"), ln = sp ? +(sp.getAttribute("w:line") || 0) : 0; if (ln >= 360 && (!sp.getAttribute("w:lineRule") || sp.getAttribute("w:lineRule") === "auto")) st.push(`line-height:${Math.min(3, Math.round(ln / 24) / 10)}`);   /* 1.5 or double spacing */
-    return { s: pf + s, h: escH(pf) + h, st: st.join(";") } };
+    return { s: pf + s, h: escH(pf) + h, st: st.join(";"), pic: hasPic } };
   const walkBody = n => { for (const c of n.childNodes) { if (c.nodeType !== 1) continue;
-      if (c.localName === "p") { const q = para(c), sty = c.getElementsByTagNameNS("*", "pStyle")[0]; out.push({ t: "p", s: q.s, html: q.h, st: q.st, h: !!sty && /^(heading|title|subtitle)/i.test(sty.getAttribute("w:val") || "") }) }
+      if (c.localName === "p") { const q = para(c), sty = c.getElementsByTagNameNS("*", "pStyle")[0];
+        if (!q.s.trim() && !q.pic) { const last = out[out.length - 1]; if (last) last.gap = (last.gap || 0) + 1; continue }   /* empty lines: the space left for an answer */
+        out.push({ t: "p", s: q.s, html: q.h, st: q.st, h: !!sty && /^(heading|title|subtitle)/i.test(sty.getAttribute("w:val") || "") }) }
       else if (c.localName === "tbl") {
         const rows = [], hrows = [], fills = [];
         kids(c, "tr").forEach(tr => { const r = [], hr = [], fr = [];
-          kids(tr, "tc").forEach(tc => { const ps = [...tc.getElementsByTagNameNS("*", "p")].map(para).filter(q => q.s.trim()), shd = kid(kid(tc, "tcPr"), "shd"), fill = shd ? shd.getAttribute("w:fill") : null;
+          kids(tr, "tc").forEach(tc => { const ps = [...tc.getElementsByTagNameNS("*", "p")].map(para).filter(q => q.s.trim() || q.pic), shd = kid(kid(tc, "tcPr"), "shd"), fill = shd ? shd.getAttribute("w:fill") : null;
             r.push(ps.map(q => q.s).join("\n")); hr.push(ps.map(q => q.h).join("<br>")); fr.push(fill && /^[0-9a-f]{6}$/i.test(fill) && !/^(ffffff|auto)$/i.test(fill) ? fill : "") });
           rows.push(r); hrows.push(hr); fills.push(fr) });
         out.push({ t: "tbl", rows, hrows, fills }) }
@@ -1121,7 +1169,9 @@ function loadPdfJs() {
 }
 /* a rubric or levelled scale in a PDF: a row of level headings, then text in columns under them */
 function pdfLevelTable(rows, i, boxes = []) {
-  const r = rows[i], real = r.its.filter(t => t.s.trim()); if (real.length > 8 || real.filter(t => levelOf(t.s)).length < 3 || real.some(t => !levelOf(t.s) && t.s.trim().length > 30)) return null;
+  const r = rows[i], real = r.its.filter(t => t.s.trim()), bareD = t => /^\s*\d\+?\s*$/.test(t.s);
+  if (real.some(bareD) && !real.every(t => /^\s*[1-4]\+?\s*$/.test(t.s))) return null;   /* digits on a line are math (exponents), not level headings */
+  if (real.length > 8 || real.filter(t => levelOf(t.s)).length < 3 || real.some(t => !levelOf(t.s) && t.s.trim().length > 30)) return null;
   const heads = r.its.filter(t => t.s.trim()).sort((a, b) => a.x - b.x), centers = heads.map(t => t.x + t.w / 2), bounds = centers.slice(1).map((c, k) => (centers[k] + c) / 2);
   const colOf = t => { const c = t.x + Math.min(t.w, 40) / 2; let k = 0; while (k < bounds.length && c > bounds[k]) k++; return k };
   const cells = heads.map(() => []), last = heads.map(() => null); let j = i + 1, prevY = r.y;
@@ -1179,6 +1229,8 @@ const LIST = /^\s*(\d{1,2}[.)]|[a-z][.)]|\([a-z0-9]{1,4}\)|[•●▪◦○·\-�
 function lineOf(its, boxes) {   /* one printed line: plain text, HTML with bold and italic runs, and where its text starts */
   its.sort((a, b) => a.x - b.x); let s = "", h = "", end = null;
   its.forEach(t => { let gap = ""; if (end !== null && t.x - end > 14) gap = "\t"; else if (end !== null && t.x - end > 1.5 && !/\s$/.test(s) && !/^\s/.test(t.s)) gap = " ";
+    const SUPC = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻", "−": "⁻", "+": "⁺", "n": "ⁿ" };
+    if (t.va) { if (gap === " " && t.va) gap = ""; s += gap + (t.va === "sup" ? ([...t.s.trim()].every(c => SUPC[c]) ? [...t.s.trim()].map(c => SUPC[c]).join("") : "^" + t.s.trim()) : "_" + t.s.trim()); h += gap + `<${t.va}>${escH(t.s.trim())}</${t.va}>`; end = t.x + t.w; return }
     s += gap + t.s; let x = escH(t.s); if (t.i) x = `<i>${x}</i>`; if (t.b) x = `<b>${x}</b>`; h += (gap === "\t" ? "&emsp;" : gap) + x; end = t.x + t.w });
   s = s.replace(/\u200b/g, "").replace(/^(\s*[•●▪◦○·\-–])\t/, "$1 "); h = h.replace(/\u200b/g, "").replace(/<\/b><b>/g, "").replace(/<\/i><i>/g, "").replace(/^((?:<[bi]>)*\s*[•●▪◦○·\-–](?:<\/[bi]>)*)&emsp;/, "$1 ");
   const box = its[0] && boxAt(boxes, its[0].x, its[0].y);
@@ -1194,7 +1246,7 @@ function reflow(lines) {   /* join wrapped lines back into paragraphs */
     let cont = P && !L.list && !L.tab && !P.tab && P.y - L.y <= Math.max(P.size * 1.9, Math.min(g0 * 1.12, P.size * 3.2)) && Math.abs(L.x - P.cx) <= 4 && Math.abs(L.size - P.size) < 1.5 && !(P.bold && !L.bold) && !/:\s*$/.test(P.s);
     if (cont && !!P.pas !== !!L.pas) cont = false;
     if (cont) { if (P.y - L.y > P.size * 1.7) P.dbl = true; P.s += " " + L.s.trim(); P.h += (P.pas ? "<br>" : " ") + L.h.trim(); P.y = L.y; if (P.pas) P.nums.push(L.num || "") }
-    else out.push(Object.assign({}, L, L.pas ? { nums: [L.num || ""] } : {})) });
+    else out.push(Object.assign({}, L, { ytop: L.y }, L.pas ? { nums: [L.num || ""] } : {})) });
   return out;
 }
 async function pdfBlocks(buf) {
@@ -1207,6 +1259,9 @@ async function pdfBlocks(buf) {
     const left = its.map(t => t.x).sort((a, b) => a - b)[Math.floor(its.length * 0.2)] || 0;
     const isNum = t => /^\d{1,3}$/.test(t.s.trim()) && (+t.s % 5 === 0 || +t.s === 1) && its.some(u => u !== t && Math.abs(u.y - t.y) < t.h * 1.3 && u.x > t.x + 12 && !/^\d{1,3}$/.test(u.s.trim())) && t.x < left + 40 && its.filter(u => /^\d{1,3}$/.test(u.s.trim()) && Math.abs(u.x - t.x) < 4).length >= 2;
     const nums = its.filter(isNum); its = its.filter(t => !isNum(t));
+    its.forEach(t => { const big = its.filter(u => u !== t && u.h > t.h * 1.18 && t.x >= u.x - 3 && t.x <= u.x + u.w + 12);
+      const up = big.find(u => t.y - u.y > 0.5 && t.y - u.y < u.h * 0.75), dn = !up && big.find(u => u.y - t.y > 0.5 && u.y - t.y < u.h * 0.45);
+      if (up || dn) { t.y = (up || dn).y; t.va = up ? "sup" : "sub" } });
     const grids = pdfGrids(shp.H, shp.V, PH), blocks = [];
     const inGrid = (t, g) => t.x + Math.min(t.w, 20) / 2 > g.x0 && t.x < g.x1 && t.y + 3 > g.y0 && t.y + 3 < g.y1;
     const rowsOf = list => { const rows = []; list.forEach(t => { let r = rows.find(r => Math.abs(r.y - t.y) < 3); if (!r) rows.push(r = { y: t.y, its: [] }); r.its.push(t) }); return rows.sort((a, b) => b.y - a.y) };
@@ -1214,7 +1269,7 @@ async function pdfBlocks(buf) {
       const cells = g.ys.slice(0, -1).map((top, r) => g.xs.slice(0, -1).map((lx, c) => { const ci = mine.filter(t => t.x + Math.min(t.w, 20) / 2 >= lx - 1 && t.x + Math.min(t.w, 20) / 2 < g.xs[c + 1] && t.y + 3 <= top && t.y + 3 > g.ys[r + 1]);
         return reflow(rowsOf(ci).map(R => lineOf(R.its, shp.boxes))) }));
       const head = cells[0] && cells[0].every(c => !c.length || c.every(p => p.bold));
-      blocks.push({ y: g.y1, b: { t: "tbl", head, rows: cells.map(r => r.map(c => c.map(p => p.s.trim()).join("\n"))), hrows: cells.map(r => r.map(c => c.map(p => p.h.trim()).join("<br>"))) } }) });
+      blocks.push({ y: g.y1, top: g.y1, bot: g.y0, b: { t: "tbl", head, rows: cells.map(r => r.map(c => c.map(p => p.s.trim()).join("\n"))), hrows: cells.map(r => r.map(c => c.map(p => p.h.trim()).join("<br>"))) } }) });
     const rows = rowsOf(its).map(R => Object.assign(R, { its: R.its.sort((a, b) => a.x - b.x), s: R.its.map(t => t.s).join(" ") }));
     const free = []; for (let i = 0; i < rows.length; i++) { const tb = pdfLevelTable(rows, i, shp.boxes); if (tb) { blocks.push({ y: rows[i].y, b: tb.block }); i = tb.next - 1; continue } free.push(lineOf(rows[i].its, shp.boxes)) }
     if (nums.length >= 2) {   /* a passage with line numbers: keep its lines as printed and put the numbers back beside them */
@@ -1225,8 +1280,9 @@ async function pdfBlocks(buf) {
         while (b < free.length - 1 && Math.abs(free[b + 1].x - X) < 4 && Math.abs(free[b + 1].size - Z) < 1 && !free[b + 1].list) b++;
         for (let k = a; k <= b; k++) free[k].pas = true } }
     const body = free.length ? free.map(l => l.size).sort((a, b) => a - b)[Math.floor(free.length / 2)] : 10;
-    reflow(free).forEach(p => blocks.push({ y: p.y + 0.01, b: { t: "p", s: p.s, html: p.h, h: p.size > body * 1.25, x: p.x, dbl: !!p.dbl, ln: p.pas ? p.nums.join("<br>") : undefined, top: p.y > PH * 0.93, bottom: p.y < PH * 0.07 } }));
-    pages.push(blocks.sort((a, b) => b.y - a.y).map(x => x.b));
+    reflow(free).forEach(p => blocks.push({ y: p.y + 0.01, top: p.ytop + p.size, bot: p.y, b: { t: "p", s: p.s, html: p.h, h: p.size > body * 1.25, x: p.x, dbl: !!p.dbl, ln: p.pas ? p.nums.join("<br>") : undefined, top: p.y > PH * 0.93, bottom: p.y < PH * 0.07 } }));
+    blocks.sort((a, b) => b.y - a.y).forEach((x, k, A) => { const nx = A[k + 1]; if (!nx || x.bot == null || nx.top == null) return; const dy = x.bot - nx.top; if (dy > body * 3.2) x.b.gap = Math.min(24, Math.round(dy / (body * 1.45))) });   /* blank space left for working */
+    pages.push(blocks.map(x => x.b));
   }
   /* running headers and footers: the same line at the top or bottom of several pages */
   const key = b => b.s.replace(/\d+/g, "#").replace(/\s+/g, " ").trim(), count = {};
@@ -1241,9 +1297,65 @@ async function pdfBlocks(buf) {
     delete b.top; delete b.bottom; out.push(b) }) });
   return out;
 }
+/* ---------- pictures from a Word file: photos and diagrams come in as images; old equation and drawing formats (WMF, EMF) are drawn first ---------- */
+const scriptP = {};
+function loadScript(name, urls) { return scriptP[name] = scriptP[name] || new Promise((ok, no) => { const tryAt = k => { if (k >= urls.length) return no(new Error(name)); const sc = document.createElement("script"); sc.src = urls[k]; sc.onload = () => ok(window[name]); sc.onerror = () => tryAt(k + 1); document.head.appendChild(sc) }; window[name] ? ok(window[name]) : tryAt(0) }) }
+const RTFJS = f => [`https://cdn.jsdelivr.net/npm/rtf.js@3.0.9/dist/${f}`, `https://unpkg.com/rtf.js@3.0.9/dist/${f}`];
+/* the Symbol font draws brackets, Greek letters and operators from ordinary letters: give them their real characters */
+const SYMBOL = (() => { const m = {}, g = "αβχδεφγηιϕκλμνοπθρστυϖωξψζ", G = "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ"; for (let k = 0; k < 26; k++) { m[String.fromCharCode(97 + k)] = g[k]; m[String.fromCharCode(65 + k)] = G[k] }
+  Object.assign(m, { "-": "−", "\"": "∀", "$": "∃", "'": "∋", "*": "∗", "@": "≅", "\\": "∴", "^": "⊥", "`": "‾", "\u00a2": "′", "\u00a3": "≤", "\u00a5": "∞", "\u00a6": "ƒ", "\u00ac": "←", "\u00ad": "↑", "\u00ae": "→", "\u00af": "↓", "\u00b0": "°", "\u00b1": "±", "\u00b2": "″", "\u00b3": "≥", "\u00b4": "×", "\u00b5": "∝", "\u00b6": "∂", "\u00b7": "•", "\u00b8": "÷", "\u00b9": "≠", "\u00ba": "≡", "\u00bb": "≈", "\u00bc": "…", "\u00bd": "|", "\u00be": "⎯",
+    "\u00c5": "⊕", "\u00c6": "∅", "\u00c7": "∩", "\u00c8": "∪", "\u00ce": "∈", "\u00cf": "∉", "\u00d0": "∠", "\u00d6": "√", "\u00d7": "⋅", "\u00d8": "¬", "\u00d9": "∧", "\u00da": "∨", "\u00db": "⇔", "\u00de": "⇒", "\u00e5": "∑", "\u00f2": "∫",
+    "\u00e6": "⎛", "\u00e7": "⎜", "\u00e8": "⎝", "\u00e9": "⎡", "\u00ea": "⎢", "\u00eb": "⎣", "\u00ec": "⎧", "\u00ed": "⎨", "\u00ee": "⎩", "\u00ef": "⎪", "\u00f6": "⎞", "\u00f7": "⎟", "\u00f8": "⎠", "\u00f9": "⎤", "\u00fa": "⎥", "\u00fb": "⎦", "\u00fc": "⎫", "\u00fd": "⎬", "\u00fe": "⎭" }); return m })();
+const fixSymbolText = svg => { svg.querySelectorAll("text").forEach(t => { const ff = (t.getAttribute("font-family") || t.style.fontFamily || "") + " " + ((t.parentNode && t.parentNode.getAttribute && t.parentNode.getAttribute("font-family")) || ""); if (/symbol|mt extra/i.test(ff)) { t.textContent = [...t.textContent].map(ch => SYMBOL[ch] || ch).join(""); t.setAttribute("font-family", "Cambria Math, Times New Roman, serif") } }) };
+const imgFrom = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error("image")); im.src = src });
+async function raster(src, wPx, hPx, maxW = 900) {   /* draw a picture onto a canvas and keep it small enough to save */
+  const im = await imgFrom(src); let w = wPx || im.naturalWidth || 300, h = hPx || im.naturalHeight || 200; const k = Math.min(1, maxW / w); w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const cx = cv.getContext("2d"); cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, w, h); cx.drawImage(im, 0, 0, w, h);
+  let out = cv.toDataURL("image/png"); if (out.length > 160000) { const j = cv.toDataURL("image/jpeg", 0.85); if (j.length < out.length) out = j } return out;
+}
+function emfBitmap(u8) {   /* an EMF that only wraps a bitmap (EMR_STRETCHDIBITS): rebuild the bitmap as a .bmp */
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); let o = 0;
+  while (o + 8 <= u8.length) { const type = dv.getUint32(o, true), size = dv.getUint32(o + 4, true); if (!size) break;
+    if (type === 81) { const offBmi = dv.getUint32(o + 48, true), cbBmi = dv.getUint32(o + 52, true), offBits = dv.getUint32(o + 56, true), cbBits = dv.getUint32(o + 60, true);
+      const bmp = new Uint8Array(14 + cbBmi + cbBits), bv = new DataView(bmp.buffer); bmp[0] = 66; bmp[1] = 77; bv.setUint32(2, bmp.length, true); bv.setUint32(10, 14 + cbBmi, true);
+      bmp.set(u8.subarray(o + offBmi, o + offBmi + cbBmi), 14); bmp.set(u8.subarray(o + offBits, o + offBits + cbBits), 14 + cbBmi); return bmp }
+    if (type === 14) break; o += size }
+  return null;
+}
+async function picSrc(name, u8, wPt, hPt) {
+  const ext = (name.split(".").pop() || "").toLowerCase(), W = Math.round(wPt * 96 / 72), H = Math.round(hPt * 96 / 72);
+  const blobURL = (data, type) => URL.createObjectURL(new Blob([data], { type }));
+  if (/^(png|jpe?g|gif|bmp)$/.test(ext)) { const u = blobURL(u8, ext === "jpg" ? "image/jpeg" : "image/" + ext); try { return await raster(u, 0, 0) } finally { URL.revokeObjectURL(u) } }
+  if (ext === "emf") { const bmp = emfBitmap(u8); if (bmp) { const u = blobURL(bmp, "image/bmp"); try { return await raster(u, 0, 0) } finally { URL.revokeObjectURL(u) } } }
+  if (ext === "wmf" || ext === "emf") {
+    const lib = ext === "wmf" ? await loadScript("WMFJS", RTFJS("WMFJS.bundle.min.js")) : await loadScript("EMFJS", RTFJS("EMFJS.bundle.min.js")); try { lib.loggingEnabled(false) } catch (e) {}
+    const buf = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength), w = Math.max(20, W), h = Math.max(12, H);
+    const svg = ext === "wmf" ? new lib.Renderer(buf).render({ width: w + "px", height: h + "px", xExt: w, yExt: h, mapMode: 8 }) : new lib.Renderer(buf).render({ width: w + "px", height: h + "px", wExt: w, hExt: h, xExt: w, yExt: h, mapMode: 8 });
+    fixSymbolText(svg); if (!svg.querySelector("text,path,polygon,polyline,line,rect,ellipse,image")) return null;
+    svg.setAttribute("xmlns", "http://www.w3.org/2000/svg"); const xml = new XMLSerializer().serializeToString(svg), src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+    try { return await raster(src, w * 2, h * 2, Math.max(900, w * 2)) } catch (e) { return src }
+  }
+  return null;
+}
+async function docxPictures(z, blocks, pics) {   /* swap each placeholder for the picture itself */
+  if (!pics.size) return;
+  const relXml = z["word/_rels/document.xml.rels"]; if (!relXml) return;
+  const rels = {}; new DOMParser().parseFromString(new TextDecoder().decode(relXml), "application/xml").querySelectorAll("Relationship").forEach(r => rels[r.getAttribute("Id")] = r.getAttribute("Target"));
+  const done = {}, sizeOf = {}, all = [];
+  const scan = h => String(h || "").replace(/<img data-rid="([^"]+)"[^>]*style="width:(\d+)pt;height:(\d+)pt/g, (m, rid, w, hh) => { sizeOf[rid] = sizeOf[rid] || [+w, +hh]; return m });
+  blocks.forEach(b => { scan(b.html); (b.hrows || []).forEach(r => r.forEach(scan)) });
+  for (const rid of pics) { const tgt = rels[rid]; if (!tgt) continue; const path = "word/" + tgt.replace(/^\.?\//, "").replace(/^\/?word\//, ""), u8 = z[path]; if (!u8) continue;
+    all.push(picSrc(path, u8, ...(sizeOf[rid] || [100, 60])).then(src => { done[rid] = src }, () => { done[rid] = null })) }
+  await Promise.all(all);
+  const swap = h => h && String(h).replace(/<img data-rid="([^"]+)"([^>]*)>/g, (m, rid, rest) => done[rid] ? `<img src="${done[rid]}"${rest}>` : `<span style="display:inline-block;border:1px dashed #9aa5b1;color:#64748b;font-size:9pt;padding:2pt 6pt">picture: paste it in from the original</span>`);
+  blocks.forEach(b => { if (b.html) b.html = swap(b.html); if (b.hrows) b.hrows = b.hrows.map(r => r.map(swap)) });
+}
 async function readFile(f) {
   const name = f.name, ext = (name.split(".").pop() || "").toLowerCase();
-  if (ext === "docx") { const z = await unzip(await f.arrayBuffer(), /^word\/(document|numbering)\.xml$/), x = z["word/document.xml"], nx = z["word/numbering.xml"]; if (!x) throw new Error("no document"); return docxBlocks(new TextDecoder().decode(x), nx ? new TextDecoder().decode(nx) : null) }
+  if (ext === "docx") { const z = await unzip(await f.arrayBuffer(), /^word\/(document|numbering)\.xml$|^word\/_rels\/document\.xml\.rels$|^word\/media\//), x = z["word/document.xml"], nx = z["word/numbering.xml"]; if (!x) throw new Error("no document");
+    const pics = new Set(), blocks = docxBlocks(new TextDecoder().decode(x), nx ? new TextDecoder().decode(nx) : null, pics);
+    try { await docxPictures(z, blocks, pics) } catch (e) { console.warn(e) }
+    return blocks }
   if (ext === "pdf") return pdfBlocks(await f.arrayBuffer());
   if (ext === "html" || ext === "htm") return htmlBlocks(await f.text());
   if (/^(txt|md|csv|text)$/.test(ext)) return textBlocks(await f.text());
@@ -1260,13 +1372,14 @@ function marksIn(s) {
     || s.match(/\/\s*(\d+(?:\.\d+)?)\s*(?:marks?)?\s*\)?\s*$/i) || s.match(/\[\s*(\d+(?:\.\d+)?)\s*(?:marks?)?\s*\]\s*$/i);
   return m ? num1(m[1]) : null;
 }
-const stripMarks = s => clean(s.replace(/\(\s*\d+(?:\.\d+)?\s*(?:marks?|pts?|points?)\b[^)]*\)/gi, "").replace(/[\s\t]*\/?\s*\d+(?:\.\d+)?\s*(?:marks?|pts?|points?)?\s*\)?\s*$/i, "").replace(/\s*\/\s*$/, ""));
+const stripMarks = s => clean(s.replace(/\[\s*\d+(?:\.\d+)?\s*(?:marks?|pts?|points?)?\s*\]/gi, "").replace(/\(\s*\d+(?:\.\d+)?\s*(?:marks?|pts?|points?)\b[^)]*\)/gi, "").replace(/[\s\t]*\/?\s*\d+(?:\.\d+)?\s*(?:marks?|pts?|points?)?\s*\)?\s*$/i, "").replace(/\s*\/\s*$/, ""));
 const KEYHEAD = /^(?:[^.?!\d][^.?!]{0,44}[·:\-–—|]\s*)?(answer key|marking (?:guide|scheme|key)|scoring guide|teacher(?:’s|'s)? (?:key|copy)|correct (?:matching )?answers)\b|^answers?\s*:?\s*$/i;
 const SEC = /^\s*(section|part)\s+([A-Z]|\d{1,2}|[IVX]{1,4})\b\s*[:.)\-–—·]?\s*(.*)$/i;
 const QNUM = /^\s*(?:(?:question|q)\s*(\d{1,3})\s*[.):]?|(case|task|scenario)\s*(\d{1,2})\s*[.):]?|(\d{1,3})\s*[.)])\s+([^_\s].*)$/i;
-const PART = /^\s*\(?((?:[a-h])|(?:i{1,3}|iv|vi{0,3}|v))\)\s+(.*)$/i;
-const BLANK = /^\s*_{2,}\s*(\d{1,3})\s*[.)]?\s*(.*)$/;
+const PART = /^\s*\(?((?:[a-h])|(?:i{1,3}|iv|vi{0,3}|v))\)(?:\s+(.*))?$/i;
+const BLANK = /^\s*_{2,}\s*(?:(\d{1,3})\s*[.)]?\s*(.*)|([A-Za-z(“"].*\S.*))$/;   /* "____ 3. term" or "_____ A definition": a blank to write a letter in */
 const OPT = /^\s*\(?[A-Fa-f][.)]\s+\S/;
+const QVERB = /^(what|how|why|when|where|which|who|find|state|solve|calculate|determine|explain|describe|sketch|graph|draw|write|identify|list|show|evaluate|simplify|factor|expand|prove|use|give|name|compare|create|display|mark|construct|complete|fill|label|classify|estimate|convert|express|verify|predict)\b/i;
 const BOX = /[☐□❏▢◻□☐❑]|\[\s?\]/;
 const HEADERISH = /total marks|course|teacher|student name|name:|date|duration|percentage|weight|fca|evaluation:/i;
 const WRITE = /(give|write|state|name|add)\s+(?:one|a|two|three|your|\d)?\s*reasons?|say why|and why|tell why|explain|describe|justify|support your|in your own words|complete the sentence|fill in the table|complete the table|outline|compare|discuss|predict|recommend|evaluate|assess|analy[sz]e|why\?\s*$/i;
@@ -1338,13 +1451,14 @@ function analyse(files) {
         const tt = toolTable(b.rows);
         if (tt) { tt.file = f.name; tt.ctx = ctx; tt.inKey = inKey; tt.at = exam.length; tools.push(tt); return }
         if (inKey) return;
-        const q = seq.push({ t: "tbl", rows: b.rows.map(r => r.map(c => String(c || "").split("\n").map(clean).join("\n"))), hrows: b.hrows, fills: b.fills }) - 1;
+        const q = seq.push({ t: "tbl", rows: b.rows.map(r => r.map(c => String(c || "").split("\n").map(clean).join("\n"))), hrows: b.hrows, fills: b.fills, gap: b.gap }) - 1;
         b.rows.forEach(r => { const cells = r.map(clean); const nb = cells.filter(c => BOX.test(c) && c.replace(BOX, "").trim() === "").length;
           if (nb >= 2) exam.push({ s: cells.join("\t"), boxRow: true, file: f.name, q, cell: true });
-          else r.forEach(c => String(c || "").split("\n").forEach(s => { s = clean(s); if (s) exam.push({ s, file: f.name, cell: true, q }) })) });
+          else r.forEach(c => String(c || "").split("\n").forEach(s => { s = clean(s); if (s) exam.push({ s, file: f.name, cell: true, q, first: !exam.some(y => y.q === q) }) })) });
         return;
       }
-      const s = clean(b.s); if (!s) return;
+      const s = clean(b.s); if (!s && !inKey && /<img /.test(b.html || "")) { exam.push({ s: "", img: true, file: f.name, q: seq.push({ t: "p", s: "", html: b.html, st: b.st, gap: b.gap }) - 1 }); return }   /* a picture on its own line */
+      if (!s) return;
       if (!inKey && b.s.split("\t").filter(c => BOX.test(c) && c.replace(BOX, "").trim() === "").length >= 2) { exam.push({ s, boxRow: true, file: f.name, q: seq.push({ t: "p", s }) - 1 }); return }
       if (!inKey && KEYHEAD.test(s) && s.length < 90 && exam.some(x => QNUM.test(x.s) || BLANK.test(x.s))) inKey = true;
       if (/\b(section|part|case|question)\s+[A-Z0-9]{1,3}\b/i.test(s) && s.length < 120) ctx = s;
@@ -1354,7 +1468,9 @@ function analyse(files) {
         if (/check\s*list|look[- ]?fors?|success criteria/i.test(s) && s.length < 80) tools.push({ type: "holistic", lookfors: [], open: true, src: "a checklist of look-fors", file: f.name, ctx, inKey });
         else { const last = tools[tools.length - 1]; if (last && last.open && /^[☐□•\-–*✓]/.test(s)) last.lookfors.push(clean(s.replace(/^[☐□•\-–*✓]\s*/, ""))); else if (last && last.open && last.lookfors.length) last.open = false }
         return }
-      exam.push({ s, file: f.name, html: b.html, st: b.st, q: seq.push({ t: "p", s, h: !!b.h, html: b.html, st: b.st, ln: b.ln }) - 1 });
+      const q = seq.push({ t: "p", s, h: !!b.h, html: b.html, st: b.st, ln: b.ln, gap: b.gap }) - 1;
+      const bits = String(b.s).replace(/\u00a0/g, " ").split(/(?:\t+| {3,})(?=(?:part|section)\s+[A-Z0-9]{1,3}\b\s*[:.)\-–—]|\d{1,2}[.)]\s+[A-Z(“"])/i).map(clean).filter(Boolean);
+      bits.forEach((t, k) => exam.push({ s: t, file: f.name, html: bits.length === 1 ? b.html : escH(t), st: k ? "" : b.st, q }));
     });
   });
   tools.forEach(t => { delete t.open });
@@ -1363,32 +1479,38 @@ function analyse(files) {
   /* instructions: lines under "General instructions:" or "Instructions:", until a table, heading or question */
   let mode = "";
   exam.forEach(x => { const s = x.s;
-    if (/^(general\s+)?instructions?\s*:?\s*$/i.test(s) || /^(general\s+)?instructions?\s*:\s*\S/i.test(s) && s.length < 300) { mode = /general/i.test(s) || !exam.some(y => y !== x && SEC.test(y.s) && exam.indexOf(y) < exam.indexOf(x)) ? "gen" : "sec"; x.label = true;
-      const rest = s.replace(/^(general\s+)?instructions?\s*:?\s*/i, ""); if (rest) x.instr = mode, x.s2 = rest; return }
+    const LBL = /^(?:(?:general|exam|test|important)\s+)?(?:instructions?|directions)(?:\s+(?:to|for)\s+(?:the\s+)?(?:students?|candidates?))?\s*:?\s*$|^(?:test[- ]taking\s+)?(?:strategies|tips|reminders)\s*:?\s*$/i;
+    if (LBL.test(s) || /^(general\s+)?instructions?\s*:\s*\S/i.test(s) && s.length < 300) { mode = /general|exam|test|strateg|tips|reminder|students|candidates/i.test(s) || !exam.some(y => y !== x && SEC.test(y.s) && exam.indexOf(y) < exam.indexOf(x)) ? "gen" : "sec"; x.label = true;
+      const rest = LBL.test(s) ? "" : s.replace(/^(general\s+)?instructions?\s*:?\s*/i, ""); if (rest) x.instr = mode, x.s2 = rest; return }
     if (!mode) return;
-    if (x.cell || SEC.test(s) || /summary of marks/i.test(s) || marksIn(s) !== null || /\?\s*$/.test(s) || BLANK.test(s) || BOX.test(s.slice(0, 4))) { mode = ""; return }
+    if (x.cell || x.img || SEC.test(s) || /summary of marks|^name\s*:|_{6,}/i.test(s) || marksIn(s) !== null || /\?\s*$/.test(s) || BLANK.test(s) || BOX.test(s.slice(0, 4))) { mode = ""; return }
     x.instr = mode });
   const asItem = x => ({ s: x.s2 || x.s, html: x.s2 ? escH(x.s2) : x.html || escH(x.s), st: x.s2 ? "" : x.st || "" });
   found.general = exam.filter(x => x.instr === "gen").map(asItem).reduce((a, t) => { const L = /^(\d+|[a-z])[.)]\s|^•/i; if (a.length && !L.test(t.s) && L.test(a[0].s)) { a[a.length - 1].s += " " + t.s; a[a.length - 1].html += " " + t.html } else a.push(t); return a }, []);
-  const tm = exam.slice(0, 30).map(x => x.s.match(/teacher\s*:\s*([^\t]+?)\s*(?:\t|$)/i)).find(Boolean); found.teacher = tm ? clean(tm[1]) : "";
+  const tm = exam.slice(0, 30).map(x => x.s.match(/teacher(?:’s|'s)?(?:\s+name)?\s*:\s*([^\t]+?)\s*(?:\t|$)/i)).find(Boolean); found.teacher = tm ? clean(tm[1]) : "";
   const sch = exam.slice(0, 12).map(x => clean(x.s)).find(t => t.length < 70 && /\b(secondary school|high school|collegiate|academy|catholic|S\.?S\.?)\s*$|^[A-Z .'’-]+ SCHOOL$/i.test(t)); found.school = sch ? sch.replace(/\b([A-Z])([A-Z'’]+)\b/g, (m, a, b) => a + b.toLowerCase()) : "";
-  const dm = exam.slice(0, 30).map(x => x.s.match(/\bdate\s*:\s*([A-Za-z]+\.? \d{1,2},? \d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})/i)).find(Boolean); found.date = dm ? dm[1] : "";
+  const dm = exam.slice(0, 30).map(x => x.s.match(/\bdate\s*:\s*([A-Za-z]+\.? \d{1,2}(?:st|nd|rd|th)?\s*,? \d{4}|[A-Z][a-z]+ \d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})/i)).find(Boolean); found.date = dm ? dm[1] : "";
 
   /* 2. header details: course code, weight, design length, total marks */
   const all = exam.map(x => x.s).join("\n");
-  const codeRe = /\b([A-Z]{3})([1-4])([A-Z])(?:\d|\b)(?:\s*\/\s*([1-4])([A-Z])\d?)?/g; let m;
+  const codeRe = /\b([A-Z]{3}) ?([1-4])([A-Z])(?:\d|\b)(?:\s*\/\s*([1-4])([A-Z])\d?)?/g; let m;
   while ((m = codeRe.exec(all.toUpperCase()))) { [m[1] + m[2] + m[3], m[4] ? m[1] + m[4] + m[5] : null].forEach(c => { if (c && !found.codes.includes(c) && courseInfo(c) && !courseInfo(c).err) found.codes.push(c) }) }
   found.codes.sort((a, b) => (findCourse(b) ? 1 : 0) - (findCourse(a) ? 1 : 0));
-  const firstQ = exam.findIndex(x => !x.instr && !x.label && !x.cell && (SEC.test(x.s) || (QNUM.test(x.s) && !HEADERISH.test(x.s))));
+  const secKey = t => { const m = t.match(SEC); return m ? m[2].toUpperCase() : null };
+  exam.forEach((x, i) => { const k = secKey(x.s); if (!k) return; const sty = t => /^\d+$/.test(t) ? "n" : /^[IVX]{2,}$/.test(t) ? "r" : "l", nxt = exam.findIndex((y, j) => j > i && secKey(y.s) && sty(secKey(y.s)) === sty(k)), between = exam.slice(i + 1, nxt < 0 ? exam.length : nxt);
+    if (/_{3,}/.test(x.s) || (exam.some((y, j) => j > i && secKey(y.s) === k && !/_{3,}/.test(y.s)) && !between.some(y => !y.instr && (QNUM.test(y.s) || BLANK.test(y.s))))) x.coverSec = true });   /* a summary on the cover, not the section itself */
+  const firstQ = exam.findIndex(x => !x.instr && !x.label && !x.cell && !x.coverSec && (SEC.test(x.s) || (QNUM.test(x.s) && !HEADERISH.test(x.s))));
   const head = exam.slice(0, firstQ < 0 ? 25 : Math.max(firstQ, 3)).map(x => x.s);
   head.forEach(s => {
     if (found.weight === null) { const w = s.match(/(?:weight|worth|percentage|fca|final (?:mark|evaluation)|of (?:the )?final)[^%\d]{0,40}(\d{1,2}(?:\.\d)?)\s*%/i) || s.match(/(\d{1,2}(?:\.\d)?)\s*%\s*(?:of (?:the )?final|weight)/i); if (w) found.weight = num1(w[1]) }
-    if (found.len === null) { const d = s.match(/(\d{2,3})\s*(?:(?:-|–|to)\s*(\d{2,3})\s*)?min/i); if (d && /duration|length|time|min/i.test(s)) { found.len = +d[1]; found.lenTxt = clean(s.replace(/^.*?(duration|time|length)\s*:?/i, "")) } }
-    if (found.total === null && /total|out of|marks/i.test(s)) { const t = s.match(/\/\s*(\d{1,3})\b/) || s.match(/out of\s*(\d{1,3})/i) || s.match(/total[^\d]{0,30}(\d{1,3})\s*marks/i); if (t) found.total = +t[1] }
+    if (found.len === null) { const d = s.match(/(\d{2,3})\s*(?:(?:-|–|to)\s*(\d{2,3})\s*)?min/i); if (d && /duration|length|time|min/i.test(s)) { found.len = +d[1]; found.lenTxt = clean(s.replace(/^.*?(duration|time|length)\s*:?/i, "")) }
+      else { const hr = s.match(/(?:duration|length|time)\s*:?\s*(\d(?:\.\d+)?)\s*(?:hours?|hrs?)\b/i); if (hr) { found.len = Math.round(num1(hr[1]) * 60); found.lenTxt = clean(s.replace(/^.*?(duration|time|length)\s*:?/i, "")) } } }
+    if ((found.total === null || (!found.totalSure && /total/i.test(s))) && /total|out of|marks/i.test(s)) { const t = s.match(/\/\s*(\d{1,3})\b/) || s.match(/out of\s*(\d{1,3})/i) || s.match(/total[^\d]{0,30}(\d{1,3})\s*marks/i); if (t) { found.total = +t[1]; found.totalSure = /total/i.test(s) } }   /* the "Total" line wins over a part's marks on the cover */
   });
 
   /* 3. sections: decide which heading style is the top level (e.g. Part 1, 2, 3 with Part A, B inside) */
-  const heads = []; exam.forEach((x, i) => { if (i < firstQ) return; const h = x.s.match(SEC); if (h && x.s.length < 160 && (x.s.match(/\b(?:section|part)\s+[A-Z0-9]{1,3}\b/gi) || []).length < 2) heads.push({ i, style: /\d/.test(h[2]) ? "n" : /^[IVX]+$/i.test(h[2]) && h[2].length > 1 ? "r" : "l", marks: marksIn(x.s) }) });
+  const heads = []; exam.forEach((x, i) => { if (i < firstQ || x.coverSec) return; const h = x.s.match(SEC); if (h && x.s.length < 260 && (x.s.match(/\b(?:section|part)\s+[A-Z0-9]{1,3}\b/gi) || []).length < 2) heads.push({ i, style: /\d/.test(h[2]) ? "n" : /^[IVX]+$/i.test(h[2]) && h[2].length > 1 ? "r" : "l", key: h[2].toUpperCase(), marks: marksIn(x.s) }) });
+  if (heads.some(h => h.style === "r")) heads.forEach(h => { if (h.style === "l" && /^[IVX]$/.test(h.key) && !heads.some(z => z.key === (h.key === "I" ? "B" : "A"))) h.style = "r" });
   const styles = [...new Set(heads.map(h => h.style))];
   let topStyle = styles[0] || null;
   if (styles.length > 1) { const score = st => heads.filter(h => h.style === st && h.marks !== null).length; topStyle = styles.sort((a, b) => score(b) - score(a) || heads.findIndex(h => h.style === a) - heads.findIndex(h => h.style === b))[0] }
@@ -1407,22 +1529,40 @@ function analyse(files) {
     if (i < firstQ && firstQ >= 0) return;
     const s = x.s, h = headAt.get(i);
     if (cur && !h && !x.label) { if (x.instr === "sec" || (!cur.tops.length && !x.cell && !x.instr && s.split(/\s+/).length >= 4 && !QNUM.test(s) && marksIn(s) === null && !BLANK.test(s) && !BOX.test(s))) { cur.instr.push(asItem(x)); if (!x.instr) cur.intro += " " + s; scanIntro(s); return } if (!cur.qs.includes(x.q) && !(!cur.tops.length && !x.cell && marksIn(s) !== null && s.length < 90 && !QNUM.test(s))) cur.qs.push(x.q) }
-    if (x.label || x.instr === "sec") return;
-    if (h) { const mm = s.match(SEC); if (h.style === topStyle) { if (secs.some(z => z.name === mm[2].toUpperCase())) { cur = null; top = part = null; return } newSec(mm[2].toUpperCase(), sentence(stripMarks(mm[3]).replace(/^[:.\-–—·\s]+/, "").split(/[:(]|\s[–—-]\s|\s(?:below|using|from the|in the space)\b/i)[0].trim()), h.marks); scanIntro(s) }
+    if (x.label || x.instr === "sec" || x.img) return;
+    if (h) { const mm = s.match(SEC); if (h.style === topStyle) { if (secs.some(z => z.name === mm[2].toUpperCase())) { cur = null; top = part = null; return } let ttl = sentence(stripMarks(mm[3]).replace(/^[:.\-–—·\s]+/, "").split(/[:(]|\s[–—-]\s|\s(?:below|using|from the|in the space)\b/i)[0].trim()), rest = "";
+        if (ttl.length > 50 && /[.!?]\s+\S/.test(ttl)) { const k = ttl.search(/[.!?]\s+\S/); rest = ttl.slice(k + 1).trim(); ttl = ttl.slice(0, k + 1) }
+        newSec(mm[2].toUpperCase(), ttl, h.marks); if (rest) cur.instr.push({ s: rest, html: escH(rest), st: "" }); scanIntro(s) }
       else { if (cur) cur.sub = stripMarks(mm[3]); top = part = null } return }
     if (!cur && !QNUM.test(s) && !BLANK.test(s)) return;
     if (cur && !cur.tops.length) scanIntro(s);
     const bl = s.match(BLANK);
     if (bl) { const t0 = target(); if (!t0 || (t0.blanks === 0 && !/match|letter|blank|bank/i.test(t0.cues) && (t0.opts + t0.boxes > 0 || (t0.parts && t0.parts.length)))) newTop(cur && cur.sub ? cur.sub : "Matching", null); target().blanks++; return }
-    const pm = s.match(PART);
+    /* a bare mark after the work space: "(7)", "[3]" or "/4" on its own line */
+    const bare = s.match(/^\(\s*(\d{1,2}(?:\.\d+)?)\s*\)$|^\[\s*(\d{1,2}(?:\.\d+)?)\s*\]$|^\/\s*(\d{1,3}(?:\.\d+)?)$/);
+    const many = s.match(/^(?:\[\s*\d+(?:\.\d+)?\s*\]\s*){2,}$/);   /* "[3]   [4]": the marks for two parts printed side by side */
+    if (many && target()) { const sum = (s.match(/\d+(?:\.\d+)?/g) || []).reduce((a, v) => a + num1(v), 0), t0 = part ? (part.marks === null ? part : null) : (top.marks === null ? top : null); if (t0) { t0.marks = sum; t0.breakdown = (s.match(/\d+(?:\.\d+)?/g) || []).map(num1) } return }
+    if (bare && target()) { const t0 = part ? (part.marks === null ? part : null) : (top.marks === null ? top : null); if (t0) t0.marks = num1(bare[1] || bare[2] || bare[3]); return }
+    /* several parts on one line ("a) 4(x + 3)    b) (x + 2)(x − 4)"): one question's items, not separate parts */
+    if (top && (s.match(/(?:^|\t| {2,}|\s)\(?[a-h]\)(?=\s|$)/g) || []).length >= 2 && /^\s*\(?a\)/.test(s) && !QNUM.test(s)) { top.cues += " " + s; top.inline = (top.inline || 0) + (s.match(/(?:^|\t| {2,}|\s)\(?[a-h]\)(?=\s|$)/g) || []).length; const mk = marksIn(s); if (mk !== null && top.marks === null && !part) top.marks = mk; return }
+    /* lettered questions under a numbered one: A) … Z), AA) … */
+    const um = s.match(/^\s*([A-Z])\1?\)\s+(.*)$/);
+    if (um && top && (um[0].trim().match(/^[A-Z]{2}\)/) || /\?|_{4,}/.test(s) || s.length > 40 || QVERB.test(um[2]))) {
+      const lab = s.trim().match(/^([A-Z]{1,2})\)/)[1];
+      const np = { label: `(${lab})`, marks: marksIn(s.replace(/_{3,}/g, "")), cues: s, blanks: /_{4,}/.test(s) ? 1 : 0, boxes: 0, boxRows: 0, opts: 0, children: [], upper: true };
+      top.parts.push(np); part = np; lastLetter = lab.toLowerCase().slice(-1); cur.bold.add(x.q); return }
+    if (part && part.upper && /_{4,}\s*$/.test(s)) { part.blanks++; part.cues += " " + s; return }   /* the answer line of a lettered question */
+    /* "a. How high …?" (a part written with a full stop) */
+    const dm = (!OPT.test(s) ? null : s.match(/^\s*([a-h])\.\s+(.{12,})$/)) || (part && lastLetter && (s.match(/^\s*([b-h])\s+([A-Z].{11,})$/) || [])[1] === String.fromCharCode(lastLetter.charCodeAt(0) + 1) ? s.match(/^\s*([b-h])\s+([A-Z].{11,})$/) : null);
+    const pm = s.match(PART) || (dm && top && top.opts === 0 && (/\?\s*$/.test(dm[2].trim()) || QVERB.test(dm[2])) ? [s, dm[1], dm[2]] : null);
     if (pm && top) { const lab = pm[1].toLowerCase(), roman = /^(ii|iii|iv|v|vi|vii)$/.test(lab) || (lab === "i" && lastLetter !== "h" && part);
       const np = { label: `(${lab})`, marks: marksIn(s), cues: s, blanks: 0, boxes: 0, boxRows: 0, opts: 0, children: [] };
       if (roman && part) { const parent = part.parent || part; np.parent = parent; parent.children.push(np); part = np }
       else { top.parts.push(np); part = np; lastLetter = lab }
       cur.bold.add(x.q); return }
     const qm = s.match(QNUM), endM = marksIn(s);
-    const isQ = qm && !x.cell && !HEADERISH.test(s) && !/^(marks?|pts?|points?|%|min|minutes|hours?)\b/i.test(qm[5] || "") && !(qm[4] && /^\d/.test(qm[5]));
-    const isHeaderLine = !qm && endM !== null && s.length < 90 && /\t|\s{2,}|marks?\s*$/i.test(s) && !OPT.test(s) && !HEADERISH.test(s) && !/^\(/.test(s) && !BOX.test(s) && cur;
+    const isQ = qm && (!x.cell || (x.first && marksIn(s) !== null && s.length > 25)) && !HEADERISH.test(s) && !/^(marks?|pts?|points?|%|min|minutes|hours?)\b/i.test(qm[5] || "") && !(qm[4] && /^\d/.test(qm[5]));
+    const isHeaderLine = !qm && endM !== null && s.length < 90 && /\t|\s{2,}|marks?\s*$/i.test(s) && !OPT.test(s) && !HEADERISH.test(s) && !/^\(/.test(s) && !BOX.test(s) && !/^(?:\[|work|show (?:your )?work|answers?\b|solutions?\b|space)/i.test(s) && cur;
     if (isQ || isHeaderLine) {
       const label = isQ ? (qm[2] ? `${qm[2][0].toUpperCase()}${qm[2].slice(1).toLowerCase()} ${qm[3]}` : `Q${qm[1] || qm[4]}`) : stripMarks(s).replace(/^[A-Z][.)]\s+/, "");
       newTop(label, endM); top.cues = s; cur.bold.add(x.q); if (isHeaderLine) cur.qs = cur.qs.filter(q => q !== x.q); return }
@@ -1437,13 +1577,34 @@ function analyse(files) {
 
   /* 5. units → kinds → rows */
   const KIND = {
+    work: ["Problem (show your work)", "steps"], answer: ["Short answer (answer only)", "rw"], tablerw: ["Fill in the table", "rw"],
     mc: ["Multiple choice", "rw"], sel: ["Select all that apply", "select"], match: ["Matching", "rw"], label: ["Label the diagram", "rw"], tf: ["True or false", "rw"],
     chart: ["Chart (one tick per row)", "rw"], blank: ["Fill in the blanks", "rw"], short1: ["Short answer", "rw"], short: ["Short answer", "anchors"], table: ["Fill in the table", "anchors"], ext: ["Extended response", "rubric"] };
+  const mathy = /^M/.test(found.codes[0] || "") || /show (?:all )?(?:of )?(?:your )?(?:work|steps)|(?:complete|full) solutions/i.test(all);   /* a math exam: worked problems are marked by steps */
+  const stepsFor = u => {   /* a question with parts: one step per part, using the exam's own breakdown when it gives one */
+    const txt = t => t && /[A-Za-z0-9]{2,}/.test(t) ? ": " + t.slice(0, 70) : "";
+    let list = u.partList ? u.partList.map(([l, t]) => `Part ${l}${txt(t)}`) : null;
+    if (!list && u.inline >= 2) { const line = (String(u.cues).match(/(?:^|\s)\(?a\)[\s\S]*$/) || [""])[0]; list = line.split(/(?=(?:^|\s)\(?[a-h]\)(?:\s|$))/).map(clean).filter(x => /^\(?[a-h]\)/.test(x)).map(x => `Part (${x.match(/^\(?([a-h])\)/)[1]})${txt(x.replace(/^\(?[a-h]\)\s*/, ""))}`) }
+    if (!list || list.length < 2 || u.marks === null) return null;
+    const bd = (String(u.cues).match(/\(\s*\d+(?:\.\d+)?\s*marks?\s*,\s*([\d.]+(?:\s*,\s*[\d.]+)+)\s*\)/i) || [])[1], given = bd ? bd.split(/\s*,\s*/).map(num1) : u.breakdown || null;
+    const each = given && given.length === list.length && Math.abs(given.reduce((a, b) => a + b, 0) - u.marks) < 1e-6 ? given : list.map((_, k) => { const e = Math.floor(u.marks / list.length * 2) / 2; return k === list.length - 1 ? r2(u.marks - e * (list.length - 1)) : e });
+    return list.map((d, k) => ({ desc: d, marks: each[k] }));
+  };
   const out = secs.map(sec => {
     let tops = sec.tops;
     if (sec.choose && tops.length > sec.choose) { notes.push(`Section ${sec.name}: students choose ${sec.choose} of ${tops.length}${sec.of && sec.of !== tops.length ? ` (the exam says ${sec.of})` : ""}, so only ${((l) => l.length > 1 ? l.slice(0, -1).join(", ") + " and " + l[l.length - 1] : l[0])(tops.slice(0, sec.choose).map(t => t.label))} ${sec.choose === 1 ? "is" : "are"} counted. Check that the choices are worth the same.`); tops = tops.slice(0, sec.choose) }
     const units = [];
-    tops.forEach(t => { if (t.parts.length >= 2 && t.parts.length <= 6 && t.parts.every(p => p.marks === null && p.cues.length < 80 && !p.children.length && p.blanks + p.boxes === 0)) { t.opts += t.parts.length; t.parts = [] } });   /* a) b) c) d) with no marks are answer options */
+    const CHOICE = /\b(?:answer|do|complete|choose)\s+(?:only\s+)?(?:one\b|either\b|\d*\s*\(?[a-h]\)\s+or\b)|\bnot both\b|\b[a-h]\)\s+or\s+\d*\s*\(?[a-h]\)/i;
+    const partTxt = p => clean(String(p.cues).replace(/^\s*\(?[a-z]{1,4}[.)]\s*/i, "").replace(/_{3,}/g, "").replace(/\s*\(\s*\d+(?:\.\d+)?\s*marks?[^)]*\)/i, ""));
+    tops.forEach(t => {
+      if (!t.parts.length) return;
+      const noMarks = t.parts.every(p => p.marks === null && p.children.every(c => c.marks === null));
+      const optLike = noMarks && t.parts.length >= 2 && t.parts.length <= 6 && t.parts.every(p => p.cues.length < 80 && !p.children.length && p.blanks + p.boxes === 0 && !/\?\s*$/.test(p.cues) && !QVERB.test(partTxt(p)));
+      if (optLike && (t.marks === null || /circle|choose|which|best answer|multiple choice/i.test(t.cues))) { t.opts += t.parts.length; t.parts = []; return }   /* a) b) c) d) with no marks are answer options */
+      if (CHOICE.test(t.cues)) { const pm = t.parts.map(p => p.marks).filter(v => v !== null); if (t.marks === null && pm.length) t.marks = Math.max(...pm); t.cues += " " + t.parts.map(p => p.cues).join(" "); t.parts = []; return }   /* "answer only a) or b)": one question */
+      if (noMarks && t.parts.length >= 6 && t.marks !== null && t.parts.filter(p => p.upper || p.blanks).length >= t.parts.length * 0.6) { t.items = t.parts.reduce((a, p) => a + Math.max(1, p.children.length), 0); t.many = t.parts.length; t.cues += " " + t.parts.map(p => p.cues).join(" "); t.parts = []; return }   /* A) … NN): a list of answer-only questions */
+      if (noMarks) { t.partList = t.parts.map(p => [p.label, partTxt(p)]); t.cues += " " + t.parts.map(p => p.cues + " " + p.children.map(c => c.cues).join(" ")).join(" "); t.parts = [] }   /* parts with no marks of their own: the question is marked as a whole */
+    });
     tops.forEach(t => { if (!t.parts.length) units.push(Object.assign({ name: t.label }, t)); else t.parts.forEach(p => { if (p.children.length && p.children.every(c => c.marks !== null)) p.children.forEach(c => units.push(Object.assign({}, c, { name: `${t.label}${p.label}${c.label}`, cues: p.cues + " " + c.cues, top: t }))); else units.push(Object.assign({}, p, { name: t.label + p.label, top: t, cues: p.cues + " " + p.children.map(c => c.cues).join(" ") })) }) });
     if (!units.length && (sec.marks ?? sec.introMarks) === null) return { name: sec.name, title: sec.title || "", groups: [{ label: sec.title || "Task", count: 1, points: "", tool: "", selCorrect: 4, from: ["no marks on the exam"], guessed: true }], instructions: sec.instr, content: sec.qs.map(q => Object.assign({}, seq[q], sec.bold.has(q) ? { b: true } : {})) };
     if (!units.length) units.push({ name: `Section ${sec.name}`, marks: sec.marks ?? sec.introMarks, cues: (sec.title || "") + " " + sec.intro, blanks: 0, boxes: 0, boxRows: 0, opts: 0 });
@@ -1457,22 +1618,26 @@ function analyse(files) {
       let k, items = 1, marks = u.marks ?? sec.per ?? null, guessed = marks === null;
       if (u.blanks >= 2 || /\bmatch/i.test(own) && u.opts >= 2) { k = "match"; items = u.blanks || u.opts }
       else if (/tick every|check every|select (?:all|every)|all that apply|tick all|check all|choose all/i.test(own) || (u.boxes >= 3 && !/tick one|one box|circle one/i.test(own))) k = "sel";
-      else if (/\blabel/i.test(own) && !WRITE.test(own)) { k = "label"; items = marks || 1 }
+      else if (u.many) { k = "answer"; items = Math.round(marks || u.items) }
+      else if (/\blabel/i.test(own) && !/sketch|graph|draw|plot/i.test(own) && !WRITE.test(own)) { k = "label"; items = marks || 1 }
       else if (/true or false|true\/false|\bt\s*\/\s*f\b/i.test(own)) k = "tf";
       else if ((u.boxRows >= 2 || /tick one box|one box (?:for|in) each|tick the better option/i.test(own)) && !WRITE.test(own)) { k = "chart"; items = u.boxRows || marks || 1 }
-      else if (/write a letter|letter in each|fill in the blank|in each blank/i.test(own)) { k = "blank"; items = marks || 1 }
+      else if (/write a letter|letter in each|fill in the blank|in each blank/i.test(own) && !(mathy && /sketch|graph|draw|solve|calculate|find/i.test(own))) { k = "blank"; items = marks || 1 }
       else if ((/circle one|choose one|choose the|which (?:one|of the following)|best answer|multiple choice|circle the/i.test(own) || u.opts >= 3) && !WRITE.test(own)) k = "mc";
-      else { const mk = marks ?? (u.lines ? Math.min(10, u.lines) : 2); k = mk <= 1 ? "short1" : /(fill in|complete|in) the (table|chart)/i.test(own) && mk <= 4 ? "table" : mk >= 5 ? "ext" : "short" }
-      if (marks === null) marks = (k === "match" || k === "label" || k === "blank" || k === "chart") ? items : k === "ext" ? 10 : k === "short" ? 2 : 1;
+      else { const mk = marks ?? (u.lines ? Math.min(10, u.lines) : 2), tbl = /(fill in|complete|in) the (?:following )?(table|chart)/i.test(own), mtbl = /(fill in|complete) the (?:following )?(table|chart)/i.test(own);
+        if (mathy) { k = mk <= 1 ? "short1" : /\banswers? only\b(?!\s+(?:\d|\(?[a-h]\)|one|either|two))|final answers? only|only (?:the )?final answers?|answers? only (?:is|are) required/i.test(own + " " + sec.intro + " " + (sec.title || "")) ? "answer" : mtbl ? "tablerw" : "work"; if (k === "answer" || k === "tablerw") items = Math.round(mk) }
+        else k = mk <= 1 ? "short1" : tbl && mk <= 4 ? "table" : mk >= 5 ? "ext" : "short" }
+      if (marks === null) marks = (k === "match" || k === "label" || k === "blank" || k === "chart") ? items : k === "ext" ? 10 : k === "short" || k === "work" ? 2 : 1;
       let count = 1, pts = marks;
-      if (["match", "label", "blank", "chart"].includes(k) && items > 1) { count = items; pts = r2(marks / items) }
+      if (["match", "label", "blank", "chart", "answer", "tablerw"].includes(k) && items > 1) { count = items; pts = r2(marks / items) }
+      if (k === "answer" && u.many && u.items !== Math.round(marks)) notes.push(`${u.name}: ${u.many} lettered questions are worth ${fmt(marks)} marks, so they’re set up as ${fmt(count)} × ${marksWord(pts)}. Check that this matches how you mark them.`);
       const [label, tool] = KIND[k];
-      rows.push({ label, count, points: pts, tool, selCorrect: k === "sel" ? Math.max(1, Math.min(Math.round(marks), u.boxes ? u.boxes - 1 : 4)) : 4, opts: u.boxes, from: [u.name], guessed });
+      rows.push({ label, count, points: pts, tool, steps: k === "work" ? stepsFor(Object.assign({}, u, { marks })) : null, selCorrect: k === "sel" ? Math.max(1, Math.min(Math.round(marks), u.boxes ? u.boxes - 1 : 4)) : 4, opts: u.boxes, from: [u.name], guessed });
     });
     /* one row per kind: "10 × 1 mark" is one row */
     const groups = [];
     rows.forEach(r => { const g = groups.find(x => x.label === r.label && x.points === r.points && x.tool === r.tool && (r.tool !== "select" || x.selCorrect === r.selCorrect));
-      if (g) { g.count += r.count; g.from.push(...r.from); g.guessed = g.guessed || r.guessed } else groups.push(r) });
+      if (g) { g.count += r.count; g.from.push(...r.from); g.guessed = g.guessed || r.guessed; g.steps = null } else groups.push(r) });
     const sum = groups.reduce((a, g) => a + g.count * g.points, 0);
     if (sec.marks !== null && Math.abs(sum - sec.marks) > 1e-6) notes.push(`Section ${sec.name}: the questions found add to ${fmt(sum)}, but the heading says ${fmt(sec.marks)}. Check the rows.`);
     return { name: sec.name, title: sec.title || "", groups, instructions: sec.instr, content: sec.qs.map(q => Object.assign({}, seq[q], sec.bold.has(q) ? { b: true } : {})) };
@@ -1552,7 +1717,7 @@ review.addEventListener("click", e => { const b = e.target.closest("button[data-
 
 function applyP() {
   undoState = JSON.stringify(S);
-  const secs = P.sections.filter(s => s.groups.length).map(s => section(String(s.name || "").trim() || "A", s.title, s.groups.map(g => { const G = group(g.label, num(g.count), num(g.points), g.tool); if (g.tool === "select") G.selCorrect = num(g.selCorrect) || 4; return G }), 0));
+  const secs = P.sections.filter(s => s.groups.length).map(s => section(String(s.name || "").trim() || "A", s.title, s.groups.map(g => { const G = group(g.label, num(g.count), num(g.points), g.tool); if (g.tool === "select") G.selCorrect = num(g.selCorrect) || 4; if (g.steps && g.steps.length && num(g.count) === 1) G.steps = g.steps.map(x => Object.assign({}, x)); return G }), 0));
   const pts = secs.flatMap(s => s.groups.map(g => num(g.points)));
   let rounding = num(S.rounding) || 0.25;
   if (pts.some(p => Math.abs(p - Math.round(p)) > 1e-9)) rounding = Math.min(rounding, pts.every(p => Math.abs(p * 2 - Math.round(p * 2)) < 1e-9) ? 0.5 : 0.25);
