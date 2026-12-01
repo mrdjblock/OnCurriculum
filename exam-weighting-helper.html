@@ -103,7 +103,7 @@ td.guess { background: #fef7e0 }
     <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
     <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
     <div id="importStatus" class="small" style="margin-top:6px"></div>
-    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 8 · 30 November 2026</div>
+    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 10 · 1 December 2026</div>
   </div>
   <div id="importReview" class="hidden noprint"></div>
 
@@ -680,12 +680,14 @@ function examDocHTML() {
     front +
     P("<b>Student’s Name: _____________________________________________</b>", "font-size:14pt") +
     P("________________________________________________________________") +
-    P("<b>GENERAL INSTRUCTIONS:</b>") + ((S.general || []).length ? S.general.map(t => P(esc(t).replace(/\t+/g, " "))).join("") : P("1.") + P("2.") + P("3.")) + P("&nbsp;") + sumCopyHTML(true);
+    P("<b>GENERAL INSTRUCTIONS:</b>") + ((S.general || []).length ? S.general.map(itemP).join("") : P("1.") + P("2.") + P("3.")) + P("&nbsp;") + sumCopyHTML(true);
+  /* imported lines keep their bold, italic, underline, alignment and indent */
+  function itemP(t) { return typeof t === "string" ? P(esc(t).replace(/\t+/g, " ")) : P((t.html || esc(t.s)).replace(/(&emsp;)+/g, "&emsp;"), t.st || "") }
   S.sections.forEach((s, si) => {
     if (si === 0) h += `<br clear="all" style="page-break-before:always">`;   /* sections start on page 2 (Word's own page-break markup) */
     h += DS.para(`<u>Part ${esc(s.name)}${String(s.title || "").trim() ? ": " + esc(s.title.trim()) : ""}</u>&nbsp;&nbsp;&nbsp;&nbsp;${MarksWord(secTotal(s))}`, "font-family:Arial;font-size:14pt;font-weight:bold;color:#1a365d", `margin:${si === 0 ? 0 : 22}pt 0 4pt`) +
       DS.para("Instructions:", "font-family:Arial;font-size:10pt;font-weight:bold;color:#64748b", "margin:0 0 6pt") +
-      ((s.instructions || []).length ? s.instructions.map(t => P(esc(t).replace(/\t+/g, " "))).join("") : P("&nbsp;")) + contentHTML(s.content || []);
+      ((s.instructions || []).length ? s.instructions.map(itemP).join("") : P("&nbsp;")) + contentHTML(s.content || []);
     s.groups.forEach(g => {
       const n = num(g.count), pre = `Part ${s.name} `;
       h += DS.para(`<b>${esc(g.label || "Questions")}:</b> ${fmt(n)} question${n === 1 ? "" : "s"} × ${marksWord(num(g.points))}${n === 1 ? "" : " each"}${g.tool === "rw" ? ", right or wrong" : ""}`, "font-family:Arial;font-size:10pt;color:#64748b", "margin:8pt 0 4pt");
@@ -702,11 +704,13 @@ function examDocHTML() {
 function contentHTML(items) {
   if (!items.length) return "";
   const TD = "border:1px solid #000000;padding:4pt 6pt;vertical-align:top;font-family:Arial;font-size:11pt;color:#000000";
+  const dark = f => { const n = parseInt(f, 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 128 };
   return items.map(it => it.t === "tbl"
-    ? `<table style="border-collapse:collapse;width:6.5in;margin:4pt 0 10pt">${it.rows.map(r => `<tr>${r.map(c => `<td style="${TD}"><span style="font-family:Arial;font-size:11pt">${esc(c).replace(/\n/g, "<br>") || "&nbsp;"}</span></td>`).join("")}</tr>`).join("")}</table>`
-    : it.h ? DS.para(`<b>${esc(it.s)}</b>`, "font-family:Arial;font-size:14pt;color:#000000", "margin:14pt 0 8pt")
-    : !it.b && it.s.split(/\s+/).length <= 4 && !/[.?!:;,]$/.test(it.s) ? DS.para(`<i>${esc(it.s)}</i>`, "font-family:Arial;font-size:12pt;color:#000000", "margin:10pt 0 4pt")
-    : DS.para((it.b ? "<b>" : "") + esc(it.s).replace(/\t+/g, " &nbsp; ") + (it.b ? "</b>" : ""), "font-family:Arial;font-size:12pt;color:#000000", `margin:${it.b ? "8pt" : "0"} 0 8pt;line-height:1.15`)).join("");
+    ? `<table style="border-collapse:collapse;width:6.5in;margin:4pt 0 10pt">${it.rows.map((r, ri) => `<tr>${r.map((c, ci) => { const f = it.fills && it.fills[ri] && it.fills[ri][ci], hc = it.hrows && it.hrows[ri] ? it.hrows[ri][ci] : null, bold = ri === 0 && it.head;
+        return `<td style="${TD}${f ? `;background:#${f}${dark(f) ? ";color:#ffffff" : ""}` : ""}"><span style="font-family:Arial;font-size:10.5pt${f && dark(f) ? ";color:#ffffff" : ""}">${bold ? "<b>" : ""}${hc != null ? hc : esc(c).replace(/\n/g, "<br>")}${bold ? "</b>" : ""}${!c ? "&nbsp;" : ""}</span></td>` }).join("")}</tr>`).join("")}</table>`
+    : it.h ? DS.para(`<b>${esc(it.s)}</b>`, "font-family:Arial;font-size:14pt;color:#000000", `margin:14pt 0 8pt${it.st ? ";" + it.st : ""}`)
+    : !it.b && !it.html && it.s.split(/\s+/).length <= 4 && !/[.?!:;,]$/.test(it.s) ? DS.para(`<i>${esc(it.s)}</i>`, "font-family:Arial;font-size:12pt;color:#000000", "margin:10pt 0 4pt")
+    : DS.para((it.b && !it.html ? "<b>" : "") + (it.html ? it.html.replace(/(&emsp;)+/g, " &nbsp; ") : esc(it.s).replace(/\t+/g, " &nbsp; ")) + (it.b && !it.html ? "</b>" : ""), "font-family:Arial;font-size:12pt;color:#000000", `margin:${it.b ? "8pt" : "0"} 0 8pt;line-height:1.15${it.st ? ";" + it.st : ""}`)).join("");
 }
 function renderDoc() { const di = document.getElementById("docImported"); if (di) di.innerHTML = S.imported && S.sections.some(s => (s.content || []).length || (s.instructions || []).length) ? `<span class="ok">✓</span> The instructions, questions, passages and tables from <b>${esc(S.imported)}</b> are in place under each section. Pictures and diagrams aren’t copied: paste those in after you copy.` : ""; const el = document.getElementById("docPreview"); if (el && !document.getElementById("page3").classList.contains("hidden")) el.innerHTML = examDocHTML().replace(/<br clear="all" style="page-break-before:always">/g, `<div class="pgbrk">new page</div>`) }
 function sumCopyHTML(blank) {
@@ -838,11 +842,25 @@ function levelsOf(g, from) {
   if (from === "holistic") { const l = (g.lookfors || []).filter(filled); return l.length ? { lv: ["", l.map(x => "☐ " + unmark(x)).join("\n"), "", ""], plus: "", look: l } : null }
   return null;
 }
+/* rows that were folded into one description ("Name: …" lines, or the same number of points at every level) come back out as one row each */
+function splitRows(lv, plus) {
+  const L = lv.map(x => String(x || "").split("\n").map(t => t.trim()).filter(Boolean)), used = L.filter(x => x.length), n = used.length ? used[0].length : 0;
+  if (n < 2 || used.length < 2 || used.some(x => x.length !== n)) return null;
+  const P = String(plus || "").split("\n").map(t => t.trim()).filter(Boolean);
+  const nameOf = t => (t.match(/^([^:☐•]{2,40}):\s+/) || [])[1];
+  const names = used[0].map(nameOf), named = names.every(Boolean) && used.every(x => x.every((t, k) => nameOf(t) === names[k]));
+  const body = t => named ? t.replace(/^[^:]{2,40}:\s+/, "") : t;
+  return Array.from({ length: n }, (_, k) => ({ name: named ? names[k] : `Criterion ${k + 1}`, desc: L.map(x => x.length ? unmark(body(x[k])).trim() : ""), descPlus: P.length === n ? unmark(body(P[k])).trim() : k === 0 ? P.join("\n") : "" }));
+}
 function carryOver(g, from, to) {
   if (!from || !to || from === to) return; const src = levelsOf(g, from); if (!src) return;
-  if (CRIT_TOOLS.includes(to) && !CRIT_TOOLS.includes(from) && !g.criteria.some(c => c.desc.some(filled) || filled(c.descPlus))) {
-    const c0 = g.criteria[0] || crit(g.label || "Overall response", num(g.points));
-    g.criteria = [Object.assign(c0, { name: c0.name || "Overall response", desc: src.lv.slice(), descPlus: src.plus || "" })];
+  const same = (a, b) => a.map(x => String(x || "").trim()).join("|") === b.map(x => String(x || "").trim()).join("|");
+  const empty = !g.criteria.some(c => c.desc.some(filled) || filled(c.descPlus)), folded = g.criteria.length === 1 && same(g.criteria[0].desc, src.lv);
+  if (CRIT_TOOLS.includes(to) && !CRIT_TOOLS.includes(from) && (empty || folded)) {
+    const rows = src.crits && src.crits.length > 1 ? null : splitRows(src.lv, src.plus);
+    if (rows) { const N = num(g.points) || rows.length; g.criteria = rows.map(r => Object.assign(crit(r.name, N / rows.length), { desc: r.desc, descPlus: r.descPlus })); scaleCriteria(g) }
+    else { const c0 = g.criteria[0] || crit(g.label || "Overall response", num(g.points));
+      g.criteria = [Object.assign(c0, { name: c0.name || "Overall response", desc: src.lv.slice(), descPlus: src.plus || "" })] }
     if (to !== "single" && src.plus) g.add4plus = true }
   if (to === "anchors" && !(g.anchors || []).some(filled)) g.anchors = src.lv.slice();
   if (to === "holistic" && !(g.lookfors || []).some(filled)) g.lookfors = src.look ? src.look.slice() : src.crits && src.crits.length > 1 ? src.crits.map(c => (c.name || "Criterion") + (filled(c.desc[1]) ? ": " + String(c.desc[1]).trim() : "")) : toSentences(src.lv[1] || src.lv[0]);
@@ -1038,19 +1056,37 @@ function numberer(numXml) {
     const c = counters[numId] = counters[numId] || {}; c[ilvl] = c[ilvl] === undefined ? d.start : c[ilvl] + 1; Object.keys(c).forEach(k => { if (+k > +ilvl) delete c[k] });
     return d.text.replace(/%(\d)/g, (m, k) => { const L = String(+k - 1), dd = (defs[numId] || {})[L] || d; return F(dd.fmt, c[L] ?? dd.start) }) + " " };
 }
+const escH = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function docxBlocks(xml, numXml) {
   const doc = new DOMParser().parseFromString(xml, "application/xml"), out = [], numFor = numberer(numXml);
-  const prefix = p => { const pPr = [...p.childNodes].find(c => c.nodeType === 1 && c.localName === "pPr"), np = pPr && [...pPr.childNodes].find(c => c.nodeType === 1 && c.localName === "numPr"); if (!np) return "";
-    const g = ln => { const e = [...np.childNodes].find(c => c.nodeType === 1 && c.localName === ln); return e ? e.getAttribute("w:val") : null }, id = g("numId"); return id && id !== "0" ? numFor(id, g("ilvl") || "0") : "" };
+  const kid = (n, ln) => n && [...n.childNodes].find(c => c.nodeType === 1 && c.localName === ln);
   const kids = (n, ln) => [...n.childNodes].filter(c => c.nodeType === 1 && c.localName === ln);
-  const ptext = p => { let s = ""; const walk = n => { for (const c of n.childNodes) { if (c.nodeType !== 1) continue; const ln = c.localName;
-      if (ln === "t") s += c.textContent; else if (ln === "tab") s += "\t"; else if (ln === "br" || ln === "cr") s += " ";
-      else if (ln === "sym") s += BOXSYM.test(c.getAttribute("w:char") || "") ? "☐" : " ";
-      else if (ln === "checkBox" || ln === "checkbox") s += "☐";
-      else if (!/^(rPr|pPr|instrText|delText|tbl)$/.test(ln)) walk(c) } }; walk(p); return s };
+  const val = e => e ? e.getAttribute("w:val") : null, on = e => !!e && !/^(0|false|none)$/i.test(val(e) || "");
+  const prefix = p => { const np = kid(kid(p, "pPr"), "numPr"); if (!np) return ""; const id = val(kid(np, "numId")); return id && id !== "0" ? numFor(id, val(kid(np, "ilvl")) || "0") : "" };
+  /* a paragraph as plain text (for reading the exam) and as HTML (for the exam document): bold, italic, underline, alignment, indent */
+  const para = p => { let s = "", h = "";
+    const add = (t, f) => { s += t; let x = escH(t).replace(/\t/g, "&emsp;"); if (f.u) x = `<u>${x}</u>`; if (f.i) x = `<i>${x}</i>`; if (f.b) x = `<b>${x}</b>`; h += x };
+    const run = (r, f0) => { const rp = kid(r, "rPr"), f = rp ? { b: on(kid(rp, "b")), i: on(kid(rp, "i")), u: on(kid(rp, "u")) } : f0;
+      for (const c of r.childNodes) { if (c.nodeType !== 1) continue; const ln = c.localName;
+        if (ln === "t") add(c.textContent, f); else if (ln === "tab") add("\t", f); else if (ln === "br" || ln === "cr") { s += " "; h += "<br>" }
+        else if (ln === "sym") add(BOXSYM.test(c.getAttribute("w:char") || "") ? "☐" : " ", f);
+        else if (ln === "checkBox" || ln === "checkbox") add("☐", f) } };
+    const walk = n => { for (const c of n.childNodes) { if (c.nodeType !== 1) continue; const ln = c.localName;
+        if (ln === "r") run(c, {}); else if (!/^(pPr|rPr|del|instrText|delText|tbl|drawing|pict)$/.test(ln)) walk(c) } };
+    walk(p);
+    if (!s.trim()) return { s, h: "" };
+    const pf = prefix(p), pPr = kid(p, "pPr"), jc = val(kid(pPr, "jc")), ind = kid(pPr, "ind"), left = ind ? +(ind.getAttribute("w:left") || ind.getAttribute("w:start") || 0) : 0;
+    const st = []; if (/center|right/.test(jc || "")) st.push(`text-align:${jc === "center" ? "center" : "right"}`); if (left > 0) st.push(`margin-left:${Math.round(left / 20)}pt`);
+    return { s: pf + s, h: escH(pf) + h, st: st.join(";") } };
   const walkBody = n => { for (const c of n.childNodes) { if (c.nodeType !== 1) continue;
-      if (c.localName === "p") { const t = ptext(c), st = c.getElementsByTagNameNS("*", "pStyle")[0]; out.push({ t: "p", s: t.trim() ? prefix(c) + t : t, h: !!st && /^(heading|title|subtitle)/i.test(st.getAttribute("w:val") || "") }) }
-      else if (c.localName === "tbl") out.push({ t: "tbl", rows: kids(c, "tr").map(tr => kids(tr, "tc").map(tc => [...tc.getElementsByTagNameNS("*", "p")].map(p => { const t = ptext(p); return t.trim() ? prefix(p) + t : "" }).filter(x => x.trim()).join("\n"))) });
+      if (c.localName === "p") { const q = para(c), sty = c.getElementsByTagNameNS("*", "pStyle")[0]; out.push({ t: "p", s: q.s, html: q.h, st: q.st, h: !!sty && /^(heading|title|subtitle)/i.test(sty.getAttribute("w:val") || "") }) }
+      else if (c.localName === "tbl") {
+        const rows = [], hrows = [], fills = [];
+        kids(c, "tr").forEach(tr => { const r = [], hr = [], fr = [];
+          kids(tr, "tc").forEach(tc => { const ps = [...tc.getElementsByTagNameNS("*", "p")].map(para).filter(q => q.s.trim()), shd = kid(kid(tc, "tcPr"), "shd"), fill = shd ? shd.getAttribute("w:fill") : null;
+            r.push(ps.map(q => q.s).join("\n")); hr.push(ps.map(q => q.h).join("<br>")); fr.push(fill && /^[0-9a-f]{6}$/i.test(fill) && !/^(ffffff|auto)$/i.test(fill) ? fill : "") });
+          rows.push(r); hrows.push(hr); fills.push(fr) });
+        out.push({ t: "tbl", rows, hrows, fills }) }
       else if (c.localName === "sdt" || c.localName === "sdtContent" || c.localName === "body") walkBody(c) } };
   walkBody(doc.getElementsByTagNameNS("*", "body")[0] || doc);
   return out;
@@ -1100,36 +1136,90 @@ function pdfLevelTable(rows, i, boxes = []) {
   }
   return cells.some(L => L.length) ? { block: { t: "tbl", rows: [heads.map(t => t.s.trim()), cells.map(L => L.join("\n"))] }, next: j } : null;
 }
-async function pdfBoxes(lib, page) {   /* checkboxes in a PDF are drawn shapes, not text: find small squares */
-  const out = []; try {
+/* ---------- PDFs: rebuild paragraphs, tables, checkboxes and bold/italic from positioned text and drawn shapes ---------- */
+async function pdfShapes(lib, page) {   /* small squares are checkboxes; thin bars and lines are table rules */
+  const boxes = [], H = [], V = []; try {
     const ol = await page.getOperatorList(), O = lib.OPS, st = []; let m = [1, 0, 0, 1, 0, 0];
     const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+    const T = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+    const seg = (x0, y0, x1, y1) => { if (Math.abs(y1 - y0) < 0.8 && Math.abs(x1 - x0) > 4) H.push({ y: (y0 + y1) / 2, x0: Math.min(x0, x1), x1: Math.max(x0, x1) }); else if (Math.abs(x1 - x0) < 0.8 && Math.abs(y1 - y0) > 4) V.push({ x: (x0 + x1) / 2, y0: Math.min(y0, y1), y1: Math.max(y0, y1) }) };
+    const rect = (X0, Y0, X1, Y1) => { const w = Math.abs(X1 - X0), h = Math.abs(Y1 - Y0), x = Math.min(X0, X1), y = Math.min(Y0, Y1);
+      if (w > 5 && w < 15 && Math.abs(w - h) < 1.5) boxes.push({ x, y, w, h });
+      else if (h < 2.5 && w > 4) H.push({ y: y + h / 2, x0: x, x1: x + w }); else if (w < 2.5 && h > 4) V.push({ x: x + w / 2, y0: y, y1: y + h }) };
     ol.fnArray.forEach((fn, i) => { const a = ol.argsArray[i];
       if (fn === O.save) st.push(m.slice()); else if (fn === O.restore) m = st.pop() || m; else if (fn === O.transform) m = mul(m, a);
-      else if (fn === O.constructPath && a && a[0] && a[1]) {   /* bounding box from the path's own points */
-        const ops = a[0], c = a[1], xs = [], ys = []; let p = 0;
+      else if (fn === O.constructPath && a && a[0] && a[1]) {
+        const ops = a[0], c = a[1]; let p = 0, cur = null; const xs = [], ys = [];
         ops.forEach(op => { const n = op === O.rectangle ? 4 : op === O.curveTo ? 6 : op === O.curveTo2 || op === O.curveTo3 ? 4 : op === O.closePath ? 0 : 2;
-          if (op === O.rectangle) { xs.push(c[p], c[p] + c[p + 2]); ys.push(c[p + 1], c[p + 1] + c[p + 3]) } else for (let k = 0; k < n; k += 2) { xs.push(c[p + k]); ys.push(c[p + k + 1]) } p += n });
-        if (!xs.length) return; const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-        const X0 = m[0] * x0 + m[2] * y0 + m[4], Y0 = m[1] * x0 + m[3] * y0 + m[5], X1 = m[0] * x1 + m[2] * y1 + m[4], Y1 = m[1] * x1 + m[3] * y1 + m[5];
-        const W = Math.abs(X1 - X0), H = Math.abs(Y1 - Y0);
-        if (W > 5 && W < 15 && Math.abs(W - H) < 1.5) out.push({ x: Math.min(X0, X1), y: Math.min(Y0, Y1), w: W, h: H }) } });
+          if (op === O.rectangle) { const [X0, Y0] = T(c[p], c[p + 1]), [X1, Y1] = T(c[p] + c[p + 2], c[p + 1] + c[p + 3]); rect(X0, Y0, X1, Y1) }
+          else { for (let k = 0; k < n; k += 2) { const [X, Y] = T(c[p + k], c[p + k + 1]); xs.push(X); ys.push(Y); if (op === O.lineTo && cur) seg(cur[0], cur[1], X, Y); cur = [X, Y] } }
+          p += n });
+        if (xs.length) rect(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)) } });
   } catch (e) {}
-  return out;
+  return { boxes, H, V };
 }
 const boxAt = (boxes, x, y) => boxes.some(b => b.x < x - 1 && b.x > x - 28 && Math.abs(b.y + b.h / 2 - (y + 3)) <= 3.5);   /* a box sits just left of the line, centred on its letters */
+function pdfGrids(H, V, PH) {   /* tables: rules that touch each other, with at least 2 columns or 2 rows */
+  const L = H.map(h => ({ k: "h", ...h })).concat(V.map(v => ({ k: "v", ...v }))), par = L.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i]));
+  L.forEach((a, i) => { if (a.k !== "h") return; L.forEach((b, j) => { if (b.k === "v" && b.x >= a.x0 - 2 && b.x <= a.x1 + 2 && a.y >= b.y0 - 2 && a.y <= b.y1 + 2) par[f(i)] = f(j) }) });
+  const groups = {}; L.forEach((l, i) => (groups[f(i)] = groups[f(i)] || []).push(l));
+  const uniq = (vals, tol) => vals.sort((a, b) => a - b).reduce((o, v) => { if (!o.length || v - o[o.length - 1] > tol) o.push(v); return o }, []);
+  return Object.values(groups).map(g => { const xs = uniq(g.filter(l => l.k === "v").map(l => l.x), 3), ys = uniq(g.filter(l => l.k === "h").map(l => l.y), 3).reverse();
+      return { xs, ys, x0: xs[0], x1: xs[xs.length - 1], y0: ys[ys.length - 1], y1: ys[0] } })
+    .filter(t => t.xs.length >= 2 && t.ys.length >= 2 && (t.xs.length >= 3 || t.ys.length >= 3) && t.y1 - t.y0 < PH * 0.85);
+}
+const LIST = /^\s*(\d{1,2}[.)]|[a-z][.)]|\([a-z0-9]{1,4}\)|[•●▪◦○·\-–☐]|_{2,})(\s|$)/i;
+function lineOf(its, boxes) {   /* one printed line: plain text, HTML with bold and italic runs, and where its text starts */
+  its.sort((a, b) => a.x - b.x); let s = "", h = "", end = null;
+  its.forEach(t => { let gap = ""; if (end !== null && t.x - end > 14) gap = "\t"; else if (end !== null && t.x - end > 1.5 && !/\s$/.test(s) && !/^\s/.test(t.s)) gap = " ";
+    s += gap + t.s; let x = escH(t.s); if (t.i) x = `<i>${x}</i>`; if (t.b) x = `<b>${x}</b>`; h += (gap === "\t" ? "&emsp;" : gap) + x; end = t.x + t.w });
+  s = s.replace(/\u200b/g, "").replace(/^(\s*[•●▪◦○·\-–])\t/, "$1 "); h = h.replace(/\u200b/g, "").replace(/<\/b><b>/g, "").replace(/<\/i><i>/g, "").replace(/^((?:<[bi]>)*\s*[•●▪◦○·\-–](?:<\/[bi]>)*)&emsp;/, "$1 ");
+  const box = its[0] && boxAt(boxes, its[0].x, its[0].y);
+  if (box) { s = "☐ " + s.trim(); h = "☐ " + h.trim() }
+  const lead = LIST.test(s) && its.length > 1 ? its[1].x : its[0].x;
+  return { s, h, x: its[0].x, cx: lead, y: its[0].y, size: Math.max(...its.map(t => t.h)), bold: its.every(t => t.b), list: LIST.test(s), tab: /\t/.test(s) };
+}
+function reflow(lines) {   /* join wrapped lines back into paragraphs */
+  const out = [];
+  lines.forEach(L => { const P = out[out.length - 1];
+    const cont = P && !L.list && !L.tab && !P.tab && P.y - L.y <= P.size * 1.9 && Math.abs(L.x - P.cx) <= 4 && Math.abs(L.size - P.size) < 1.5 && !(P.bold && !L.bold) && !/:\s*$/.test(P.s);
+    if (cont) { P.s += " " + L.s.trim(); P.h += " " + L.h.trim(); P.y = L.y } else out.push(Object.assign({}, L)) });
+  return out;
+}
 async function pdfBlocks(buf) {
-  const lib = await loadPdfJs(), pdf = await lib.getDocument({ data: buf }).promise, out = [];
+  const lib = await loadPdfJs(), pdf = await lib.getDocument({ data: buf }).promise, pages = [];
   for (let n = 1; n <= pdf.numPages; n++) {
-    const page = await pdf.getPage(n), tc = await page.getTextContent(), rows = [], boxes = await pdfBoxes(lib, page);
-    for (const it of tc.items) { if (!it.str) continue; const y = it.transform[5], x = it.transform[4]; let r = rows.find(r => Math.abs(r.y - y) < 3); if (!r) rows.push(r = { y, its: [] }); r.its.push({ x, s: it.str, w: it.width }) }
-    rows.sort((a, b) => b.y - a.y); rows.forEach(r => r.its.sort((a, b) => a.x - b.x));
-    for (let i = 0; i < rows.length; i++) {
-      const tb = pdfLevelTable(rows, i, boxes); if (tb) { out.push(tb.block); i = tb.next - 1; continue }
-      const r = rows[i]; let s = "", end = null; r.its.forEach(t => { if (end !== null && t.x - end > 14) s += "\t"; else if (end !== null && t.x - end > 1.5 && !/\s$/.test(s)) s += " "; s += t.s; end = t.x + t.w });
-      if (!s.trim()) continue; if (r.its[0] && boxAt(boxes, r.its[0].x, r.y)) s = "☐ " + s; const last = out[out.length - 1]; if (last && last.t === "p" && /^\s*(?:marks?|pts?|points?)\s*\)?\s*$/i.test(s)) last.s += " " + s.trim(); else out.push({ t: "p", s });
-    }
+    const page = await pdf.getPage(n), tc = await page.getTextContent(), shp = await pdfShapes(lib, page), PH = page.view[3] - page.view[1], fonts = {};
+    const font = fn => { if (fonts[fn]) return fonts[fn]; let nm = ""; try { const o = page.commonObjs.get(fn); nm = (o && (o.name || o.loadedName)) || "" } catch (e) {} nm += " " + ((tc.styles[fn] || {}).fontFamily || ""); return fonts[fn] = { b: /bold|black|heavy|semibold|demi/i.test(nm), i: /italic|oblique/i.test(nm) } };
+    let its = tc.items.filter(it => it.str && it.str.trim()).map(it => Object.assign({ x: it.transform[4], y: it.transform[5], w: it.width, h: Math.abs(it.transform[3]) || it.height || 10, s: it.str }, font(it.fontName)));
+    /* line numbers in a passage's margin (5, 10, 15 …) */
+    const left = its.map(t => t.x).sort((a, b) => a - b)[Math.floor(its.length * 0.2)] || 0;
+    its = its.filter(t => !(/^\d{1,3}$/.test(t.s.trim()) && +t.s % 5 === 0 && its.some(u => u !== t && Math.abs(u.y - t.y) < 3 && u.x > t.x + 12) && t.x < left + 40 && its.filter(u => /^\d{1,3}$/.test(u.s.trim()) && Math.abs(u.x - t.x) < 4).length >= 2));
+    const grids = pdfGrids(shp.H, shp.V, PH), blocks = [];
+    const inGrid = (t, g) => t.x + Math.min(t.w, 20) / 2 > g.x0 && t.x < g.x1 && t.y + 3 > g.y0 && t.y + 3 < g.y1;
+    const rowsOf = list => { const rows = []; list.forEach(t => { let r = rows.find(r => Math.abs(r.y - t.y) < 3); if (!r) rows.push(r = { y: t.y, its: [] }); r.its.push(t) }); return rows.sort((a, b) => b.y - a.y) };
+    grids.forEach(g => { const mine = its.filter(t => inGrid(t, g)); its = its.filter(t => !inGrid(t, g));
+      const cells = g.ys.slice(0, -1).map((top, r) => g.xs.slice(0, -1).map((lx, c) => { const ci = mine.filter(t => t.x + Math.min(t.w, 20) / 2 >= lx - 1 && t.x + Math.min(t.w, 20) / 2 < g.xs[c + 1] && t.y + 3 <= top && t.y + 3 > g.ys[r + 1]);
+        return reflow(rowsOf(ci).map(R => lineOf(R.its, shp.boxes))) }));
+      const head = cells[0] && cells[0].every(c => !c.length || c.every(p => p.bold));
+      blocks.push({ y: g.y1, b: { t: "tbl", head, rows: cells.map(r => r.map(c => c.map(p => p.s.trim()).join("\n"))), hrows: cells.map(r => r.map(c => c.map(p => p.h.trim()).join("<br>"))) } }) });
+    const rows = rowsOf(its).map(R => Object.assign(R, { its: R.its.sort((a, b) => a.x - b.x), s: R.its.map(t => t.s).join(" ") }));
+    const free = []; for (let i = 0; i < rows.length; i++) { const tb = pdfLevelTable(rows, i, shp.boxes); if (tb) { blocks.push({ y: rows[i].y, b: tb.block }); i = tb.next - 1; continue } free.push(lineOf(rows[i].its, shp.boxes)) }
+    const body = free.length ? free.map(l => l.size).sort((a, b) => a - b)[Math.floor(free.length / 2)] : 10;
+    reflow(free).forEach(p => blocks.push({ y: p.y + 0.01, b: { t: "p", s: p.s, html: p.h, h: p.size > body * 1.25, x: p.x, top: p.y > PH * 0.93, bottom: p.y < PH * 0.07 } }));
+    pages.push(blocks.sort((a, b) => b.y - a.y).map(x => x.b));
   }
+  /* running headers and footers: the same line at the top or bottom of several pages */
+  const key = b => b.s.replace(/\d+/g, "#").replace(/\s+/g, " ").trim(), count = {};
+  pages.forEach(bl => new Set(bl.filter(b => b.t === "p" && (b.top || b.bottom)).map(key)).forEach(k => count[k] = (count[k] || 0) + 1));
+  const out = [];
+  const xs = pages.flat().filter(b => b.t === "p").map(b => b.x).sort((a, b) => a - b), lm = xs.length ? xs[Math.floor(xs.length * 0.1)] : 0;   /* the page's left margin, across all pages */
+  pages.flat().forEach(b => { if (b.t === "p") { b.st = b.x - lm > 10 && b.x - lm < 200 ? `margin-left:${Math.round((b.x - lm) * 0.8)}pt` : ""; delete b.x } });
+  pages.forEach(bl => { let first = true; bl.forEach(b => { if (b.t === "p" && (b.top || b.bottom) && (count[key(b)] >= 2 || /^\s*(page\s*)?#(\s*of\s*#)?\s*$/i.test(key(b)))) return;
+    const last = out[out.length - 1], isFirst = first; first = false;
+    if (last && last.t === "p" && b.t === "p" && /^\s*(?:marks?|pts?|points?)\s*\)?\s*$/i.test(b.s)) { last.s += " " + b.s.trim(); last.html += " " + b.html; return }
+    if (isFirst && last && last.t === "p" && b.t === "p" && !last.h && !/[.!?:"”)]\s*$/.test(last.s) && /^[a-z]/.test(b.s.trim())) { last.s += " " + b.s.trim(); last.html += " " + b.html; return }   /* a paragraph that runs onto the next page */
+    delete b.top; delete b.bottom; out.push(b) }) });
   return out;
 }
 async function readFile(f) {
@@ -1175,7 +1265,8 @@ function toolTable(rows) {
   for (let h = 0; h < Math.min(2, R.length - 1); h++) {
     const bare = R[h].filter(c => /^\s*[1-4]\+?\s*$/.test(c)).length, lv = R[h].map(c => bare >= 2 && !/criteria|categor|skill|level|rubric/i.test(R[h].join(" ")) && /^\s*[1-4]\+?\s*$/.test(c) ? 0 : levelOf(c)), distinct = new Set(lv.filter(Boolean));
     if (distinct.size >= 3 && !lv[0]) {   /* the first column names the criteria */
-      const crits = R.slice(h + 1).filter(r => clean(r[0]) && !levelOf(r[0]) && !/^total\b/i.test(clean(r[0]))).map(r => {
+      let lastName = ""; const body = R.slice(h + 1).map(r => { if (clean(r[0])) { lastName = r[0]; return r } return lastName && r.some((c, k) => lv[k] && /[a-z]{3}/i.test(c)) ? [lastName.split("\n")[0], ...r.slice(1)] : r });   /* a criterion cell merged down over several rows: each row stays its own row */
+      const crits = body.filter(r => clean(r[0]) && !levelOf(r[0]) && !/^total\b/i.test(clean(r[0]))).map(r => {
         const nm = clean(r[0].split("\n")[0]), mk = marksIn(r[0]) ?? r.map(c => (clean(c).match(/^\/\s*(\d+(?:\.\d+)?)$/) || clean(c).match(/\/\s*(\d+(?:\.\d+)?)\s*$/) || [])[1]).filter(Boolean).map(num1).pop() ?? null;
         const desc = ["", "", "", ""]; let descPlus = "";
         lv.forEach((L, k) => { if (!L || !r[k]) return; const d = String(r[k]).replace(/(?:\s+\d+(?:\.\d+)?)+\s*$/, "").split("\n").map(clean).filter(Boolean).join("\n"); if (L === 5) descPlus = d; else desc[4 - L] = d });
@@ -1185,6 +1276,9 @@ function toolTable(rows) {
     }
     if (distinct.size >= 3) {   /* level columns with descriptions but no criteria column: a levelled scale */
       const data = R.slice(h + 1).filter(r => r.some((c, k) => lv[k] && /[a-z]{3}/i.test(c)));
+      if (data.length === 2 && data.every(r => lv.filter((L, k) => L && L < 5 && /[a-z]{3}/i.test(r[k] || "")).length >= 3)) {   /* two full rows of descriptions: two rows of a rubric */
+        const crits = data.map((r, k) => { const desc = ["", "", "", ""]; let descPlus = ""; lv.forEach((L, q) => { if (!L) return; const d = String(r[q] || "").split("\n").map(clean).filter(Boolean).join("\n"); if (L === 5) descPlus = d; else desc[4 - L] = d }); return { name: clean(r[0]) && !lv[0] ? stripMarks(clean(r[0])) : `Criterion ${k + 1}`, marks: null, desc, descPlus } });
+        return { type: "rubric", plus: lv.includes(5), criteria: crits, src: "a rubric with 2 criteria" } }
       if (data.length && data.length <= 2) { const anchors = ["", "", "", ""]; let plus = "";
         lv.forEach((L, k) => { if (!L) return; const d = data.map(r => String(r[k] || "").split("\n").map(clean).filter(Boolean).join("\n")).filter(Boolean).join("\n"); if (L === 5) plus = d; else anchors[4 - L] = d });
         if (anchors.filter(Boolean).length >= 2) return { type: "anchors", anchors, plus, top: 0, src: "a levelled scale (a description for each level)" } }
@@ -1198,6 +1292,13 @@ function toolTable(rows) {
   }
   const lvRows = R.filter(r => /^\s*level\s*[1-4]\b/i.test(clean(r[0])));
   if (lvRows.length >= 3) {
+    /* levels down the side and a criterion in each column: turn it back into criteria rows */
+    const hr = R.find(r => !/^\s*level\s*[1-4]\b/i.test(clean(r[0]))), cols = hr ? hr.map((c, k) => k && /[a-z]{3}/i.test(c) && !/^\s*(marks?|points?|score|mark range|range|anchor)/i.test(clean(c)) ? k : 0).filter(Boolean) : [];
+    const textCols = cols.filter(k => lvRows.filter(r => /[a-z]{3}/i.test(r[k] || "")).length >= 3);
+    if (textCols.length >= 2) {
+      const crits = textCols.map(k => { const desc = ["", "", "", ""]; let descPlus = ""; lvRows.forEach(r => { const L = levelOf(clean(r[0]).match(/level\s*[1-4]\+?/i)[0]); const d = String(r[k] || "").split("\n").map(clean).filter(Boolean).join("\n"); if (L === 5) descPlus = d; else if (L) desc[4 - L] = d }); return { name: stripMarks(clean(hr[k])), marks: marksIn(hr[k]), desc, descPlus } });
+      return { type: "rubric", plus: lvRows.some(r => /level\s*4\s*\+/i.test(clean(r[0]))), criteria: crits, src: `a rubric with ${crits.length} criteria (levels down the side)` };
+    }
     const anchors = ["", "", "", ""]; let top = 0;
     lvRows.forEach(r => { const L = +clean(r[0]).match(/level\s*([1-4])/i)[1]; const d = r.slice(1).map(clean).sort((a, b) => b.length - a.length)[0] || ""; anchors[4 - L] = d;
       const nums = (clean(r[0]) + " " + r.slice(1).join(" ")).match(/\d+(?:\.\d+)?/g); if (L === 4 && nums) top = Math.max(...nums.map(num1).filter(x => x > 4 && x <= 200), 0) });
@@ -1218,7 +1319,7 @@ function analyse(files) {
         const tt = toolTable(b.rows);
         if (tt) { tt.file = f.name; tt.ctx = ctx; tt.inKey = inKey; tt.at = exam.length; tools.push(tt); return }
         if (inKey) return;
-        const q = seq.push({ t: "tbl", rows: b.rows.map(r => r.map(c => String(c || "").split("\n").map(clean).join("\n"))) }) - 1;
+        const q = seq.push({ t: "tbl", rows: b.rows.map(r => r.map(c => String(c || "").split("\n").map(clean).join("\n"))), hrows: b.hrows, fills: b.fills }) - 1;
         b.rows.forEach(r => { const cells = r.map(clean); const nb = cells.filter(c => BOX.test(c) && c.replace(BOX, "").trim() === "").length;
           if (nb >= 2) exam.push({ s: cells.join("\t"), boxRow: true, file: f.name, q, cell: true });
           else r.forEach(c => String(c || "").split("\n").forEach(s => { s = clean(s); if (s) exam.push({ s, file: f.name, cell: true, q }) })) });
@@ -1234,7 +1335,7 @@ function analyse(files) {
         if (/check\s*list|look[- ]?fors?|success criteria/i.test(s) && s.length < 80) tools.push({ type: "holistic", lookfors: [], open: true, src: "a checklist of look-fors", file: f.name, ctx, inKey });
         else { const last = tools[tools.length - 1]; if (last && last.open && /^[☐□•\-–*✓]/.test(s)) last.lookfors.push(clean(s.replace(/^[☐□•\-–*✓]\s*/, ""))); else if (last && last.open && last.lookfors.length) last.open = false }
         return }
-      exam.push({ s, file: f.name, q: seq.push({ t: "p", s, h: !!b.h }) - 1 });
+      exam.push({ s, file: f.name, html: b.html, st: b.st, q: seq.push({ t: "p", s, h: !!b.h, html: b.html, st: b.st }) - 1 });
     });
   });
   tools.forEach(t => { delete t.open });
@@ -1248,7 +1349,8 @@ function analyse(files) {
     if (!mode) return;
     if (x.cell || SEC.test(s) || /summary of marks/i.test(s) || marksIn(s) !== null || /\?\s*$/.test(s) || BLANK.test(s) || BOX.test(s.slice(0, 4))) { mode = ""; return }
     x.instr = mode });
-  found.general = exam.filter(x => x.instr === "gen").map(x => x.s2 || x.s).reduce((a, t) => { if (a.length && !/^(\d+|[a-z])[.)]\s|^•/i.test(t) && /^(\d+|[a-z])[.)]\s|^•/i.test(a[0])) a[a.length - 1] += " " + t; else a.push(t); return a }, []);
+  const asItem = x => ({ s: x.s2 || x.s, html: x.s2 ? escH(x.s2) : x.html || escH(x.s), st: x.s2 ? "" : x.st || "" });
+  found.general = exam.filter(x => x.instr === "gen").map(asItem).reduce((a, t) => { const L = /^(\d+|[a-z])[.)]\s|^•/i; if (a.length && !L.test(t.s) && L.test(a[0].s)) { a[a.length - 1].s += " " + t.s; a[a.length - 1].html += " " + t.html } else a.push(t); return a }, []);
   const tm = exam.slice(0, 30).map(x => x.s.match(/teacher\s*:\s*([^\t]+?)\s*(?:\t|$)/i)).find(Boolean); found.teacher = tm ? clean(tm[1]) : "";
 
   /* 2. header details: course code, weight, design length, total marks */
@@ -1283,7 +1385,7 @@ function analyse(files) {
   exam.forEach((x, i) => {
     if (i < firstQ && firstQ >= 0) return;
     const s = x.s, h = headAt.get(i);
-    if (cur && !h && !x.label) { if (x.instr === "sec" || (!cur.tops.length && !x.cell && !x.instr && s.split(/\s+/).length >= 4 && !QNUM.test(s) && marksIn(s) === null && !BLANK.test(s) && !BOX.test(s))) { cur.instr.push(x.s2 || s); if (!x.instr) cur.intro += " " + s; scanIntro(s); return } if (!cur.qs.includes(x.q) && !(!cur.tops.length && !x.cell && marksIn(s) !== null && s.length < 90 && !QNUM.test(s))) cur.qs.push(x.q) }
+    if (cur && !h && !x.label) { if (x.instr === "sec" || (!cur.tops.length && !x.cell && !x.instr && s.split(/\s+/).length >= 4 && !QNUM.test(s) && marksIn(s) === null && !BLANK.test(s) && !BOX.test(s))) { cur.instr.push(asItem(x)); if (!x.instr) cur.intro += " " + s; scanIntro(s); return } if (!cur.qs.includes(x.q) && !(!cur.tops.length && !x.cell && marksIn(s) !== null && s.length < 90 && !QNUM.test(s))) cur.qs.push(x.q) }
     if (x.label || x.instr === "sec") return;
     if (h) { const mm = s.match(SEC); if (h.style === topStyle) { if (secs.some(z => z.name === mm[2].toUpperCase())) { cur = null; top = part = null; return } newSec(mm[2].toUpperCase(), sentence(stripMarks(mm[3]).replace(/^[:.\-–—·\s]+/, "").split(/[:(]|\s[–—-]\s|\s(?:below|using|from the|in the space)\b/i)[0].trim()), h.marks); scanIntro(s) }
       else { if (cur) cur.sub = stripMarks(mm[3]); top = part = null } return }
