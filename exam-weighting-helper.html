@@ -103,7 +103,7 @@ td.guess { background: #fef7e0 }
     <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
     <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
     <div id="importStatus" class="small" style="margin-top:6px"></div>
-    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 10 · 1 December 2026</div>
+    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 11 · 1 December 2026</div>
   </div>
   <div id="importReview" class="hidden noprint"></div>
 
@@ -673,10 +673,10 @@ function examDocHTML() {
   const cell = (t, w, first) => `<td style="${NB};width:${w}in${first ? ";padding-left:0" : ""}"><span style="font-family:Arial;font-size:12pt">${t}</span></td>`;
   const rows = [["Course:", ok ? esc(info.code) + (info.title ? " – " + esc(info.title) : "") : "", "Task Description:", "Exam"],
                 ["Teacher:", esc(S.teacher || ""), "Duration:", `${ok && info.max ? info.max : "____"} minutes`],
-                ["Date:", "", "Total Marks:", `/${fmt(T)}`],
+                ["Date:", esc(S.examDate || ""), "Total Marks:", `/${fmt(T)}`],
                 ["", "", "Percentage of Final Grade:", `${fmt(EW)}%`]];
   const front = `<table style="border-collapse:collapse;border:none;width:6.5in;margin:0 0 12pt">${rows.map(r => `<tr>${cell(r[0], 0.8, true)}${cell(r[1], 2.2)}${cell(r[2], 2.15)}${cell(r[3], 1.0)}</tr>`).join("")}</table>`;
-  let h = P("<b>[School Name]</b>", "text-align:center") + P(`<b>${dept} DEPARTMENT</b>`, "text-align:center") + P("<b>SCHEDULED FINAL CULMINATING ACTIVITY</b>", "text-align:center") + P("&nbsp;") +
+  let h = P(`<b>${S.school ? esc(S.school.toUpperCase()) : "[School Name]"}</b>`, "text-align:center") + P(`<b>${dept} DEPARTMENT</b>`, "text-align:center") + P("<b>SCHEDULED FINAL CULMINATING ACTIVITY</b>", "text-align:center") + P("&nbsp;") +
     front +
     P("<b>Student’s Name: _____________________________________________</b>", "font-size:14pt") +
     P("________________________________________________________________") +
@@ -708,6 +708,7 @@ function contentHTML(items) {
   return items.map(it => it.t === "tbl"
     ? `<table style="border-collapse:collapse;width:6.5in;margin:4pt 0 10pt">${it.rows.map((r, ri) => `<tr>${r.map((c, ci) => { const f = it.fills && it.fills[ri] && it.fills[ri][ci], hc = it.hrows && it.hrows[ri] ? it.hrows[ri][ci] : null, bold = ri === 0 && it.head;
         return `<td style="${TD}${f ? `;background:#${f}${dark(f) ? ";color:#ffffff" : ""}` : ""}"><span style="font-family:Arial;font-size:10.5pt${f && dark(f) ? ";color:#ffffff" : ""}">${bold ? "<b>" : ""}${hc != null ? hc : esc(c).replace(/\n/g, "<br>")}${bold ? "</b>" : ""}${!c ? "&nbsp;" : ""}</span></td>` }).join("")}</tr>`).join("")}</table>`
+    : it.ln != null ? `<table style="border-collapse:collapse;border:none;margin:0 0 ${/line-height:2/.test(it.st || "") ? "12pt" : "8pt"}"><tr><td style="border:none;width:0.6in;padding:0 0.15in 0 0;vertical-align:top;text-align:right;font-family:Arial;font-size:10pt;color:#777777;line-height:${/line-height:2/.test(it.st || "") ? "2.4" : "1.38"}">${it.ln}</td><td style="border:none;padding:0;vertical-align:top;font-family:Arial;font-size:12pt;color:#000000;white-space:nowrap;line-height:${/line-height:2/.test(it.st || "") ? "2" : "1.15"}">${it.html}</td></tr></table>`   /* a passage with its line numbers */
     : it.h ? DS.para(`<b>${esc(it.s)}</b>`, "font-family:Arial;font-size:14pt;color:#000000", `margin:14pt 0 8pt${it.st ? ";" + it.st : ""}`)
     : !it.b && !it.html && it.s.split(/\s+/).length <= 4 && !/[.?!:;,]$/.test(it.s) ? DS.para(`<i>${esc(it.s)}</i>`, "font-family:Arial;font-size:12pt;color:#000000", "margin:10pt 0 4pt")
     : DS.para((it.b && !it.html ? "<b>" : "") + (it.html ? it.html.replace(/(&emsp;)+/g, " &nbsp; ") : esc(it.s).replace(/\t+/g, " &nbsp; ")) + (it.b && !it.html ? "</b>" : ""), "font-family:Arial;font-size:12pt;color:#000000", `margin:${it.b ? "8pt" : "0"} 0 8pt;line-height:1.15${it.st ? ";" + it.st : ""}`)).join("");
@@ -1077,6 +1078,7 @@ function docxBlocks(xml, numXml) {
     if (!s.trim()) return { s, h: "" };
     const pf = prefix(p), pPr = kid(p, "pPr"), jc = val(kid(pPr, "jc")), ind = kid(pPr, "ind"), left = ind ? +(ind.getAttribute("w:left") || ind.getAttribute("w:start") || 0) : 0;
     const st = []; if (/center|right/.test(jc || "")) st.push(`text-align:${jc === "center" ? "center" : "right"}`); if (left > 0) st.push(`margin-left:${Math.round(left / 20)}pt`);
+    const sp = kid(pPr, "spacing"), ln = sp ? +(sp.getAttribute("w:line") || 0) : 0; if (ln >= 360 && (!sp.getAttribute("w:lineRule") || sp.getAttribute("w:lineRule") === "auto")) st.push(`line-height:${Math.min(3, Math.round(ln / 24) / 10)}`);   /* 1.5 or double spacing */
     return { s: pf + s, h: escH(pf) + h, st: st.join(";") } };
   const walkBody = n => { for (const c of n.childNodes) { if (c.nodeType !== 1) continue;
       if (c.localName === "p") { const q = para(c), sty = c.getElementsByTagNameNS("*", "pStyle")[0]; out.push({ t: "p", s: q.s, html: q.h, st: q.st, h: !!sty && /^(heading|title|subtitle)/i.test(sty.getAttribute("w:val") || "") }) }
@@ -1139,7 +1141,9 @@ function pdfLevelTable(rows, i, boxes = []) {
 /* ---------- PDFs: rebuild paragraphs, tables, checkboxes and bold/italic from positioned text and drawn shapes ---------- */
 async function pdfShapes(lib, page) {   /* small squares are checkboxes; thin bars and lines are table rules */
   const boxes = [], H = [], V = []; try {
-    const ol = await page.getOperatorList(), O = lib.OPS, st = []; let m = [1, 0, 0, 1, 0, 0];
+    const ol = await page.getOperatorList(), O = lib.OPS, st = []; let m = [1, 0, 0, 1, 0, 0], sc = 0, fc = 0, pend = null;   /* sc/fc: stroke and fill are white (an invisible border) */
+    const white = a => a && a.length >= 3 && a[0] > 235 && a[1] > 235 && a[2] > 235 ? 1 : 0;
+    const PAINT = { [O.stroke]: "s", [O.closeStroke]: "s", [O.fill]: "f", [O.eoFill]: "f", [O.fillStroke]: "b", [O.eoFillStroke]: "b", [O.closeFillStroke]: "b", [O.closeEOFillStroke]: "b", [O.endPath]: "n" };
     const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
     const T = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
     const seg = (x0, y0, x1, y1) => { if (Math.abs(y1 - y0) < 0.8 && Math.abs(x1 - x0) > 4) H.push({ y: (y0 + y1) / 2, x0: Math.min(x0, x1), x1: Math.max(x0, x1) }); else if (Math.abs(x1 - x0) < 0.8 && Math.abs(y1 - y0) > 4) V.push({ x: (x0 + x1) / 2, y0: Math.min(y0, y1), y1: Math.max(y0, y1) }) };
@@ -1147,8 +1151,11 @@ async function pdfShapes(lib, page) {   /* small squares are checkboxes; thin ba
       if (w > 5 && w < 15 && Math.abs(w - h) < 1.5) boxes.push({ x, y, w, h });
       else if (h < 2.5 && w > 4) H.push({ y: y + h / 2, x0: x, x1: x + w }); else if (w < 2.5 && h > 4) V.push({ x: x + w / 2, y0: y, y1: y + h }) };
     ol.fnArray.forEach((fn, i) => { const a = ol.argsArray[i];
-      if (fn === O.save) st.push(m.slice()); else if (fn === O.restore) m = st.pop() || m; else if (fn === O.transform) m = mul(m, a);
-      else if (fn === O.constructPath && a && a[0] && a[1]) {
+      if (fn === O.save) st.push([m.slice(), sc, fc]); else if (fn === O.restore) { const x = st.pop(); if (x) [m, sc, fc] = x } else if (fn === O.transform) m = mul(m, a);
+      else if (fn === O.setStrokeRGBColor) sc = white(a); else if (fn === O.setFillRGBColor) fc = white(a);
+      else if (PAINT[fn] && pend) { const p = PAINT[fn], drop = p === "n" || (p === "s" && sc) || (p === "f" && fc) || (p === "b" && sc && fc);
+        if (drop) { boxes.length = pend.nb; H.length = pend.nh; V.length = pend.nv } pend = null }
+      else if (fn === O.constructPath && a && a[0] && a[1]) { if (!pend) pend = { nb: boxes.length, nh: H.length, nv: V.length };
         const ops = a[0], c = a[1]; let p = 0, cur = null; const xs = [], ys = [];
         ops.forEach(op => { const n = op === O.rectangle ? 4 : op === O.curveTo ? 6 : op === O.curveTo2 || op === O.curveTo3 ? 4 : op === O.closePath ? 0 : 2;
           if (op === O.rectangle) { const [X0, Y0] = T(c[p], c[p + 1]), [X1, Y1] = T(c[p] + c[p + 2], c[p + 1] + c[p + 3]); rect(X0, Y0, X1, Y1) }
@@ -1180,10 +1187,14 @@ function lineOf(its, boxes) {   /* one printed line: plain text, HTML with bold 
   return { s, h, x: its[0].x, cx: lead, y: its[0].y, size: Math.max(...its.map(t => t.h)), bold: its.every(t => t.b), list: LIST.test(s), tab: /\t/.test(s) };
 }
 function reflow(lines) {   /* join wrapped lines back into paragraphs */
-  const out = [];
+  const out = [], gaps = {};
+  lines.forEach((L, i) => { const P = lines[i - 1]; if (P && Math.abs(L.x - P.x) < 2 && Math.abs(L.size - P.size) < 1) { const g = Math.round(P.y - L.y); if (g > 0) gaps[g] = (gaps[g] || 0) + 1 } });
+  const top = Object.entries(gaps).sort((a, b) => b[1] - a[1])[0], g0 = top && top[1] >= 3 ? +top[0] : 0;   /* the usual line spacing: double spacing is still one paragraph */
   lines.forEach(L => { const P = out[out.length - 1];
-    const cont = P && !L.list && !L.tab && !P.tab && P.y - L.y <= P.size * 1.9 && Math.abs(L.x - P.cx) <= 4 && Math.abs(L.size - P.size) < 1.5 && !(P.bold && !L.bold) && !/:\s*$/.test(P.s);
-    if (cont) { P.s += " " + L.s.trim(); P.h += " " + L.h.trim(); P.y = L.y } else out.push(Object.assign({}, L)) });
+    let cont = P && !L.list && !L.tab && !P.tab && P.y - L.y <= Math.max(P.size * 1.9, Math.min(g0 * 1.12, P.size * 3.2)) && Math.abs(L.x - P.cx) <= 4 && Math.abs(L.size - P.size) < 1.5 && !(P.bold && !L.bold) && !/:\s*$/.test(P.s);
+    if (cont && !!P.pas !== !!L.pas) cont = false;
+    if (cont) { if (P.y - L.y > P.size * 1.7) P.dbl = true; P.s += " " + L.s.trim(); P.h += (P.pas ? "<br>" : " ") + L.h.trim(); P.y = L.y; if (P.pas) P.nums.push(L.num || "") }
+    else out.push(Object.assign({}, L, L.pas ? { nums: [L.num || ""] } : {})) });
   return out;
 }
 async function pdfBlocks(buf) {
@@ -1194,7 +1205,8 @@ async function pdfBlocks(buf) {
     let its = tc.items.filter(it => it.str && it.str.trim()).map(it => Object.assign({ x: it.transform[4], y: it.transform[5], w: it.width, h: Math.abs(it.transform[3]) || it.height || 10, s: it.str }, font(it.fontName)));
     /* line numbers in a passage's margin (5, 10, 15 …) */
     const left = its.map(t => t.x).sort((a, b) => a - b)[Math.floor(its.length * 0.2)] || 0;
-    its = its.filter(t => !(/^\d{1,3}$/.test(t.s.trim()) && +t.s % 5 === 0 && its.some(u => u !== t && Math.abs(u.y - t.y) < 3 && u.x > t.x + 12) && t.x < left + 40 && its.filter(u => /^\d{1,3}$/.test(u.s.trim()) && Math.abs(u.x - t.x) < 4).length >= 2));
+    const isNum = t => /^\d{1,3}$/.test(t.s.trim()) && (+t.s % 5 === 0 || +t.s === 1) && its.some(u => u !== t && Math.abs(u.y - t.y) < t.h * 1.3 && u.x > t.x + 12 && !/^\d{1,3}$/.test(u.s.trim())) && t.x < left + 40 && its.filter(u => /^\d{1,3}$/.test(u.s.trim()) && Math.abs(u.x - t.x) < 4).length >= 2;
+    const nums = its.filter(isNum); its = its.filter(t => !isNum(t));
     const grids = pdfGrids(shp.H, shp.V, PH), blocks = [];
     const inGrid = (t, g) => t.x + Math.min(t.w, 20) / 2 > g.x0 && t.x < g.x1 && t.y + 3 > g.y0 && t.y + 3 < g.y1;
     const rowsOf = list => { const rows = []; list.forEach(t => { let r = rows.find(r => Math.abs(r.y - t.y) < 3); if (!r) rows.push(r = { y: t.y, its: [] }); r.its.push(t) }); return rows.sort((a, b) => b.y - a.y) };
@@ -1205,8 +1217,15 @@ async function pdfBlocks(buf) {
       blocks.push({ y: g.y1, b: { t: "tbl", head, rows: cells.map(r => r.map(c => c.map(p => p.s.trim()).join("\n"))), hrows: cells.map(r => r.map(c => c.map(p => p.h.trim()).join("<br>"))) } }) });
     const rows = rowsOf(its).map(R => Object.assign(R, { its: R.its.sort((a, b) => a.x - b.x), s: R.its.map(t => t.s).join(" ") }));
     const free = []; for (let i = 0; i < rows.length; i++) { const tb = pdfLevelTable(rows, i, shp.boxes); if (tb) { blocks.push({ y: rows[i].y, b: tb.block }); i = tb.next - 1; continue } free.push(lineOf(rows[i].its, shp.boxes)) }
+    if (nums.length >= 2) {   /* a passage with line numbers: keep its lines as printed and put the numbers back beside them */
+      nums.forEach(t => { const L = free.reduce((a, l) => Math.abs(l.y - t.y) < Math.abs((a || { y: 1e9 }).y - t.y) ? l : a, null); if (L && Math.abs(L.y - t.y) < t.h * 1.5) L.num = t.s.trim() });
+      const ref = free.filter(l => l.num), X = ref.length ? ref[0].x : 0, Z = ref.length ? ref[0].size : 0;
+      if (ref.length >= 2 && ref.every(l => Math.abs(l.x - X) < 4)) { const i0 = free.indexOf(ref[0]), i1 = free.indexOf(ref[ref.length - 1]);
+        let a = i0, b = i1; while (a > 0 && Math.abs(free[a - 1].x - X) < 4 && Math.abs(free[a - 1].size - Z) < 1 && !free[a - 1].list && free[a - 1].size <= Z * 1.25) a--;
+        while (b < free.length - 1 && Math.abs(free[b + 1].x - X) < 4 && Math.abs(free[b + 1].size - Z) < 1 && !free[b + 1].list) b++;
+        for (let k = a; k <= b; k++) free[k].pas = true } }
     const body = free.length ? free.map(l => l.size).sort((a, b) => a - b)[Math.floor(free.length / 2)] : 10;
-    reflow(free).forEach(p => blocks.push({ y: p.y + 0.01, b: { t: "p", s: p.s, html: p.h, h: p.size > body * 1.25, x: p.x, top: p.y > PH * 0.93, bottom: p.y < PH * 0.07 } }));
+    reflow(free).forEach(p => blocks.push({ y: p.y + 0.01, b: { t: "p", s: p.s, html: p.h, h: p.size > body * 1.25, x: p.x, dbl: !!p.dbl, ln: p.pas ? p.nums.join("<br>") : undefined, top: p.y > PH * 0.93, bottom: p.y < PH * 0.07 } }));
     pages.push(blocks.sort((a, b) => b.y - a.y).map(x => x.b));
   }
   /* running headers and footers: the same line at the top or bottom of several pages */
@@ -1214,11 +1233,11 @@ async function pdfBlocks(buf) {
   pages.forEach(bl => new Set(bl.filter(b => b.t === "p" && (b.top || b.bottom)).map(key)).forEach(k => count[k] = (count[k] || 0) + 1));
   const out = [];
   const xs = pages.flat().filter(b => b.t === "p").map(b => b.x).sort((a, b) => a - b), lm = xs.length ? xs[Math.floor(xs.length * 0.1)] : 0;   /* the page's left margin, across all pages */
-  pages.flat().forEach(b => { if (b.t === "p") { b.st = b.x - lm > 10 && b.x - lm < 200 ? `margin-left:${Math.round((b.x - lm) * 0.8)}pt` : ""; delete b.x } });
+  pages.flat().forEach(b => { if (b.t === "p") { b.st = [b.x - lm > 10 && b.x - lm < 200 ? `margin-left:${Math.round((b.x - lm) * 0.8)}pt` : "", b.dbl ? "line-height:2" : ""].filter(Boolean).join(";"); delete b.x; delete b.dbl } });
   pages.forEach(bl => { let first = true; bl.forEach(b => { if (b.t === "p" && (b.top || b.bottom) && (count[key(b)] >= 2 || /^\s*(page\s*)?#(\s*of\s*#)?\s*$/i.test(key(b)))) return;
     const last = out[out.length - 1], isFirst = first; first = false;
     if (last && last.t === "p" && b.t === "p" && /^\s*(?:marks?|pts?|points?)\s*\)?\s*$/i.test(b.s)) { last.s += " " + b.s.trim(); last.html += " " + b.html; return }
-    if (isFirst && last && last.t === "p" && b.t === "p" && !last.h && !/[.!?:"”)]\s*$/.test(last.s) && /^[a-z]/.test(b.s.trim())) { last.s += " " + b.s.trim(); last.html += " " + b.html; return }   /* a paragraph that runs onto the next page */
+    if (isFirst && last && last.t === "p" && b.t === "p" && !last.h && !/[.!?:"”)]\s*$/.test(last.s) && /^[a-z]/.test(b.s.trim())) { last.s += " " + b.s.trim(); const pas = last.ln != null && b.ln != null; last.html += (pas ? "<br>" : " ") + b.html; if (pas) last.ln += "<br>" + b.ln; return }   /* a paragraph that runs onto the next page */
     delete b.top; delete b.bottom; out.push(b) }) });
   return out;
 }
@@ -1335,7 +1354,7 @@ function analyse(files) {
         if (/check\s*list|look[- ]?fors?|success criteria/i.test(s) && s.length < 80) tools.push({ type: "holistic", lookfors: [], open: true, src: "a checklist of look-fors", file: f.name, ctx, inKey });
         else { const last = tools[tools.length - 1]; if (last && last.open && /^[☐□•\-–*✓]/.test(s)) last.lookfors.push(clean(s.replace(/^[☐□•\-–*✓]\s*/, ""))); else if (last && last.open && last.lookfors.length) last.open = false }
         return }
-      exam.push({ s, file: f.name, html: b.html, st: b.st, q: seq.push({ t: "p", s, h: !!b.h, html: b.html, st: b.st }) - 1 });
+      exam.push({ s, file: f.name, html: b.html, st: b.st, q: seq.push({ t: "p", s, h: !!b.h, html: b.html, st: b.st, ln: b.ln }) - 1 });
     });
   });
   tools.forEach(t => { delete t.open });
@@ -1352,6 +1371,8 @@ function analyse(files) {
   const asItem = x => ({ s: x.s2 || x.s, html: x.s2 ? escH(x.s2) : x.html || escH(x.s), st: x.s2 ? "" : x.st || "" });
   found.general = exam.filter(x => x.instr === "gen").map(asItem).reduce((a, t) => { const L = /^(\d+|[a-z])[.)]\s|^•/i; if (a.length && !L.test(t.s) && L.test(a[0].s)) { a[a.length - 1].s += " " + t.s; a[a.length - 1].html += " " + t.html } else a.push(t); return a }, []);
   const tm = exam.slice(0, 30).map(x => x.s.match(/teacher\s*:\s*([^\t]+?)\s*(?:\t|$)/i)).find(Boolean); found.teacher = tm ? clean(tm[1]) : "";
+  const sch = exam.slice(0, 12).map(x => clean(x.s)).find(t => t.length < 70 && /\b(secondary school|high school|collegiate|academy|catholic|S\.?S\.?)\s*$|^[A-Z .'’-]+ SCHOOL$/i.test(t)); found.school = sch ? sch.replace(/\b([A-Z])([A-Z'’]+)\b/g, (m, a, b) => a + b.toLowerCase()) : "";
+  const dm = exam.slice(0, 30).map(x => x.s.match(/\bdate\s*:\s*([A-Za-z]+\.? \d{1,2},? \d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})/i)).find(Boolean); found.date = dm ? dm[1] : "";
 
   /* 2. header details: course code, weight, design length, total marks */
   const all = exam.map(x => x.s).join("\n");
@@ -1536,7 +1557,7 @@ function applyP() {
   let rounding = num(S.rounding) || 0.25;
   if (pts.some(p => Math.abs(p - Math.round(p)) > 1e-9)) rounding = Math.min(rounding, pts.every(p => Math.abs(p * 2 - Math.round(p * 2)) < 1e-9) ? 0.5 : 0.25);
   S = Object.assign(sample(), { course: P.course || "", examWeight: P.weight === "" ? 0 : num(P.weight), designMin: P.len === "" ? "" : num(P.len), rounding, mode: "points", unit: "final", showExample: false, sections: secs,
-    teacher: P.found.teacher || "", general: (P.found.general || []).slice(), imported: P.files.join(", ") });
+    teacher: P.found.teacher || "", school: P.found.school || "", examDate: P.found.date || "", general: (P.found.general || []).slice(), imported: P.files.join(", ") });
   P.sections.filter(s => s.groups.length).forEach((s, i) => { S.sections[i].instructions = (s.instructions || []).slice(); S.sections[i].content = (s.content || []).slice() });
   const noMarks = S.sections.flatMap(s => s.groups.filter(g => !num(g.points)).map(g => `Section ${s.name} · ${g.label || "a row"}`));
   const used = [];
