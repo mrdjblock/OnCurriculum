@@ -103,7 +103,7 @@ td.guess { background: #fef7e0 }
     <div class="tools"><label class="btn">Choose files<input type="file" id="importFile" multiple accept=".docx,.pdf,.txt,.md,.html,.htm" hidden></label><button class="link" id="importPasteBtn">Or paste the exam’s text</button></div>
     <div id="importPaste" class="hidden"><textarea id="importText" placeholder="Paste the exam here (copy it from Word or Google Docs), with the answer key or rubric if you have one"></textarea><button class="btn" id="importReadText">Read this text</button></div>
     <div id="importStatus" class="small" style="margin-top:6px"></div>
-    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 12 · 1 December 2026</div>
+    <div class="small" style="text-align:right;color:#9aa0a6;margin-top:4px">Import version 13 · 1 December 2026</div>
   </div>
   <div id="importReview" class="hidden noprint"></div>
 
@@ -713,8 +713,14 @@ function examDocHTML() {
     if (si === 0) h += `<br clear="all" style="page-break-before:always">`;   /* sections start on page 2 (Word's own page-break markup) */
     h += DS.para(`<u>Part ${esc(s.name)}${String(s.title || "").trim() ? ": " + esc(s.title.trim()) : ""}</u>&nbsp;&nbsp;&nbsp;&nbsp;${MarksWord(secTotal(s))}`, "font-family:Arial;font-size:14pt;font-weight:bold;color:#1a365d", `margin:${si === 0 ? 0 : 22}pt 0 4pt`) +
       DS.para("Instructions:", "font-family:Arial;font-size:10pt;font-weight:bold;color:#64748b", "margin:0 0 6pt") +
-      ((s.instructions || []).length ? s.instructions.map(itemP).join("") : P("&nbsp;")) + contentHTML(s.content || []);
-    s.groups.forEach(g => {
+      ((s.instructions || []).length ? s.instructions.map(itemP).join("") : P("&nbsp;"));
+    /* each marking tool sits where the exam had one, or right after its questions; tools with no place go at the end of the section */
+    const placed = new Set(), toolAt = gid => { const g = s.groups.find(x => x.id === gid); if (!g || placed.has(gid)) return ""; placed.add(gid); return toolBlock(g) };
+    let body = contentHTML(s.content || [], toolAt);
+    s.groups.forEach(g => { if (!placed.has(g.id)) body += toolBlock(g) });
+    h += body;
+    function toolBlock(g) {
+      let h = "";
       const n = num(g.count), pre = `Part ${s.name} `;
       h += DS.para(`<b>${esc(g.label || "Questions")}:</b> ${fmt(n)} question${n === 1 ? "" : "s"} × ${marksWord(num(g.points))}${n === 1 ? "" : " each"}${g.tool === "rw" ? ", right or wrong" : ""}`, "font-family:Arial;font-size:10pt;color:#64748b", "margin:8pt 0 4pt");
       if (g.tool === "anchors" && (g.anchors || []).some(a => String(a || "").trim())) h += toolCopyHTML(g.id, pre);
@@ -723,18 +729,21 @@ function examDocHTML() {
       else if (g.tool === "holistic") h += toolCopyHTML(g.id, pre) + `<p style="margin:6pt 0 0;font-size:1pt"><span style="font-size:1pt">&nbsp;</span></p>` + stripHTML(g);
       else if (g.tool === "steps") { ensureSteps(g); h += DS.para(`Marked for each step shown: ${g.steps.map(st => `${esc(String(st.desc || "a step").trim().replace(/[.:]$/, ""))} (${fmt(num(st.marks))})`).join(" · ")}`, "font-family:Arial;font-size:10pt;color:#000000", "margin:0 0 8pt") }
       else if (g.tool !== "rw") h += toolCopyHTML(g.id, pre);
-    });
+      return h;
+    }
   });
   return h;
 }
 /* questions, passages and tables brought in from an imported exam, in their original order */
-function contentHTML(items) {
+function contentHTML(items, toolAt = () => "") {
   if (!items.length) return "";
   const TD = "border:1px solid #000000;padding:4pt 6pt;vertical-align:top;font-family:Arial;font-size:11pt;color:#000000";
   const dark = f => { const n = parseInt(f, 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 128 };
   const tabs = t => t.replace(/(?:&emsp;)+/g, m => "&nbsp;".repeat(Math.min(m.length / 6, 8) * 3) + " ");   /* tabs that spread a), b), c) across the line */
   const space = it => it.gap > 1 ? DS.para("&nbsp;", "font-family:Arial;font-size:12pt", "margin:0").repeat(Math.min(it.gap - 1, 24)) : "";   /* the blank lines left for working */
-  return items.map(it => (it.t === "tbl"
+  items = items.map(it => Object.assign({}, it));   /* a tool placed after a question sits above the question's working space */
+  items.forEach((it, k) => { if (it.t === "tool" || !it.gap || !items[k + 1] || items[k + 1].t !== "tool") return; let j = k + 1; while (items[j + 1] && items[j + 1].t === "tool") j++; items[j].gap = it.gap; it.gap = 0 });
+  return items.map(it => it.t === "tool" ? toolAt(it.gid) + space(it) : (it.t === "tbl"
     ? `<table style="border-collapse:collapse;width:6.5in;margin:4pt 0 10pt">${it.rows.map((r, ri) => `<tr>${r.map((c, ci) => { const f = it.fills && it.fills[ri] && it.fills[ri][ci], hc = it.hrows && it.hrows[ri] ? it.hrows[ri][ci] : null, bold = ri === 0 && it.head;
         return `<td style="${TD}${f ? `;background:#${f}${dark(f) ? ";color:#ffffff" : ""}` : ""}"><span style="font-family:Arial;font-size:10.5pt${f && dark(f) ? ";color:#ffffff" : ""}">${bold ? "<b>" : ""}${hc != null ? hc : esc(c).replace(/\n/g, "<br>")}${bold ? "</b>" : ""}${!c ? "&nbsp;" : ""}</span></td>` }).join("")}</tr>`).join("")}</table>`
     : it.ln != null ? `<table style="border-collapse:collapse;border:none;margin:0 0 ${/line-height:2/.test(it.st || "") ? "12pt" : "8pt"}"><tr><td style="border:none;width:0.6in;padding:0 0.15in 0 0;vertical-align:top;text-align:right;font-family:Arial;font-size:10pt;color:#777777;line-height:${/line-height:2/.test(it.st || "") ? "2.4" : "1.38"}">${it.ln}</td><td style="border:none;padding:0;vertical-align:top;font-family:Arial;font-size:12pt;color:#000000;white-space:nowrap;line-height:${/line-height:2/.test(it.st || "") ? "2" : "1.15"}">${it.html}</td></tr></table>`   /* a passage with its line numbers */
@@ -742,7 +751,7 @@ function contentHTML(items) {
     : !it.b && !it.html && it.s.split(/\s+/).length <= 4 && !/[.?!:;,]$/.test(it.s) ? DS.para(`<i>${esc(it.s)}</i>`, "font-family:Arial;font-size:12pt;color:#000000", "margin:10pt 0 4pt")
     : DS.para((it.b && !it.html ? "<b>" : "") + (it.html ? tabs(it.html) : esc(it.s).replace(/\t+/g, " &nbsp; ")) + (it.b && !it.html ? "</b>" : ""), "font-family:Arial;font-size:12pt;color:#000000", `margin:${it.b ? "8pt" : "0"} 0 8pt;line-height:1.15${it.st ? ";" + it.st : ""}`)) + space(it)).join("");
 }
-function renderDoc() { const di = document.getElementById("docImported"); if (di) di.innerHTML = S.imported && S.sections.some(s => (s.content || []).length || (s.instructions || []).length) ? `<span class="ok">✓</span> The instructions, questions, passages and tables from <b>${esc(S.imported)}</b> are in place under each section. Pictures and diagrams aren’t copied: paste those in after you copy.` : ""; const el = document.getElementById("docPreview"); if (el && !document.getElementById("page3").classList.contains("hidden")) el.innerHTML = examDocHTML().replace(/<br clear="all" style="page-break-before:always">/g, `<div class="pgbrk">new page</div>`) }
+function renderDoc() { const di = document.getElementById("docImported"); if (di) di.innerHTML = S.imported && S.sections.some(s => (s.content || []).length || (s.instructions || []).length) ? `<span class="ok">✓</span> The instructions, questions, passages and tables from <b>${esc(S.imported)}</b> are in place under each section, with each marking tool where the exam had one or right after its questions. ${/\.pdf\b/i.test(S.imported) ? "Pictures in a PDF aren’t copied: paste those in after you copy." : "Pictures come across from Word files; check any marked “paste it in from the original”."}` : ""; const el = document.getElementById("docPreview"); if (el && !document.getElementById("page3").classList.contains("hidden")) el.innerHTML = examDocHTML().replace(/<br clear="all" style="page-break-before:always">/g, `<div class="pgbrk">new page</div>`) }
 function sumCopyHTML(blank) {
   const keep = S.showExample; if (blank) S.showExample = false;
   const tmp = document.createElement("div"); tmp.innerHTML = sumTableHTML(); S.showExample = keep;
@@ -1449,7 +1458,7 @@ function analyse(files) {
     f.blocks.forEach(b => {
       if (b.t === "tbl") {
         const tt = toolTable(b.rows);
-        if (tt) { tt.file = f.name; tt.ctx = ctx; tt.inKey = inKey; tt.at = exam.length; tools.push(tt); return }
+        if (tt) { tt.file = f.name; tt.ctx = ctx; tt.inKey = inKey; tt.at = exam.length; tt.seqAt = inKey ? null : seq.length; tools.push(tt); return }
         if (inKey) return;
         const q = seq.push({ t: "tbl", rows: b.rows.map(r => r.map(c => String(c || "").split("\n").map(clean).join("\n"))), hrows: b.hrows, fills: b.fills, gap: b.gap }) - 1;
         b.rows.forEach(r => { const cells = r.map(clean); const nb = cells.filter(c => BOX.test(c) && c.replace(BOX, "").trim() === "").length;
@@ -1523,10 +1532,12 @@ function analyse(files) {
       if (c && (/\bof\b/i.test(s) || /\b(?:one|two|three|four|\d)\s+(?:\(\d+\)\s*)?(?:cases?|questions?|tasks?|scenarios?|options?|prompts?)\b/i.test(s))) { cur.choose = wnum(c[1]); cur.of = wnum(c[2] || 0); if (!cur.per && cur.marks) cur.per = r2(cur.marks / cur.choose) }
       const per = s.match(/(\d+(?:\.\d+)?)\s*marks?\s*(?:per|each|for each|a)\s*(?:question|case)/i); if (per) cur.per = num1(per[1]) };
   const preIntro = exam.slice(0, Math.max(firstQ, 0)).map(x => x.s).join(" ");
-  const newTop = (label, marks) => { if (!cur) { newSec("A", "", null); scanIntro(preIntro); if (cur.choose && !cur.per && found.total) cur.per = r2(found.total / cur.choose) } top = { label, marks, cues: label, parts: [], blanks: 0, boxes: 0, boxRows: 0, opts: 0, lines: 0 }; cur.tops.push(top); part = null; lastLetter = ""; return top };
+  let curQ = -1;
+  const newTop = (label, marks) => { if (!cur) { newSec("A", "", null); scanIntro(preIntro); if (cur.choose && !cur.per && found.total) cur.per = r2(found.total / cur.choose) } top = { q0: curQ, label, marks, cues: label, parts: [], blanks: 0, boxes: 0, boxRows: 0, opts: 0, lines: 0 }; cur.tops.push(top); part = null; lastLetter = ""; return top };
   const target = () => part || top;
   exam.forEach((x, i) => {
     if (i < firstQ && firstQ >= 0) return;
+    curQ = x.q;
     const s = x.s, h = headAt.get(i);
     if (cur && !h && !x.label) { if (x.instr === "sec" || (!cur.tops.length && !x.cell && !x.instr && s.split(/\s+/).length >= 4 && !QNUM.test(s) && marksIn(s) === null && !BLANK.test(s) && !BOX.test(s))) { cur.instr.push(asItem(x)); if (!x.instr) cur.intro += " " + s; scanIntro(s); return } if (!cur.qs.includes(x.q) && !(!cur.tops.length && !x.cell && marksIn(s) !== null && s.length < 90 && !QNUM.test(s))) cur.qs.push(x.q) }
     if (x.label || x.instr === "sec" || x.img) return;
@@ -1537,7 +1548,7 @@ function analyse(files) {
     if (!cur && !QNUM.test(s) && !BLANK.test(s)) return;
     if (cur && !cur.tops.length) scanIntro(s);
     const bl = s.match(BLANK);
-    if (bl) { const t0 = target(); if (!t0 || (t0.blanks === 0 && !/match|letter|blank|bank/i.test(t0.cues) && (t0.opts + t0.boxes > 0 || (t0.parts && t0.parts.length)))) newTop(cur && cur.sub ? cur.sub : "Matching", null); target().blanks++; return }
+    if (bl) { const t0 = target(); if (!t0 || (t0.blanks === 0 && !/match|letter|blank|bank/i.test(t0.cues) && (t0.opts + t0.boxes > 0 || (t0.parts && t0.parts.length)))) { newTop(cur && cur.sub ? cur.sub : "Matching", null); if (!cur.qs.includes(x.q)) cur.qs.push(x.q) } target().blanks++; return }
     /* a bare mark after the work space: "(7)", "[3]" or "/4" on its own line */
     const bare = s.match(/^\(\s*(\d{1,2}(?:\.\d+)?)\s*\)$|^\[\s*(\d{1,2}(?:\.\d+)?)\s*\]$|^\/\s*(\d{1,3}(?:\.\d+)?)$/);
     const many = s.match(/^(?:\[\s*\d+(?:\.\d+)?\s*\]\s*){2,}$/);   /* "[3]   [4]": the marks for two parts printed side by side */
@@ -1565,7 +1576,7 @@ function analyse(files) {
     const isHeaderLine = !qm && endM !== null && s.length < 90 && /\t|\s{2,}|marks?\s*$/i.test(s) && !OPT.test(s) && !HEADERISH.test(s) && !/^\(/.test(s) && !BOX.test(s) && !/^(?:\[|work|show (?:your )?work|answers?\b|solutions?\b|space)/i.test(s) && cur;
     if (isQ || isHeaderLine) {
       const label = isQ ? (qm[2] ? `${qm[2][0].toUpperCase()}${qm[2].slice(1).toLowerCase()} ${qm[3]}` : `Q${qm[1] || qm[4]}`) : stripMarks(s).replace(/^[A-Z][.)]\s+/, "");
-      newTop(label, endM); top.cues = s; cur.bold.add(x.q); if (isHeaderLine) cur.qs = cur.qs.filter(q => q !== x.q); return }
+      newTop(label, endM); top.cues = s; cur.bold.add(x.q); if (isHeaderLine) cur.qs = cur.qs.filter(q => q !== x.q); else if (!cur.qs.includes(x.q)) cur.qs.push(x.q); return }
     const t = target();
     if (!t) { if (cur) { cur.intro += " " + s; if (cur.introMarks === null && s.length < 90) cur.introMarks = marksIn(s) } return }
     if (x.boxRow) { t.boxRows++; return }
@@ -1592,6 +1603,9 @@ function analyse(files) {
   };
   const out = secs.map(sec => {
     let tops = sec.tops;
+    /* where each question's material ends, so its marking tool can go right after it */
+    const allTops = sec.tops.slice(), endOf = t => { const k = allTops.indexOf(t), nx = allTops[k + 1], lim = nx ? nx.q0 : Infinity, qs = sec.qs.filter(q => q >= t.q0 && q < lim); return qs.length ? Math.max(...qs) : t.q0 };
+    const lastEnd = allTops.length ? endOf(allTops[allTops.length - 1]) : sec.qs.length ? Math.max(...sec.qs) : null;
     if (sec.choose && tops.length > sec.choose) { notes.push(`Section ${sec.name}: students choose ${sec.choose} of ${tops.length}${sec.of && sec.of !== tops.length ? ` (the exam says ${sec.of})` : ""}, so only ${((l) => l.length > 1 ? l.slice(0, -1).join(", ") + " and " + l[l.length - 1] : l[0])(tops.slice(0, sec.choose).map(t => t.label))} ${sec.choose === 1 ? "is" : "are"} counted. Check that the choices are worth the same.`); tops = tops.slice(0, sec.choose) }
     const units = [];
     const CHOICE = /\b(?:answer|do|complete|choose)\s+(?:only\s+)?(?:one\b|either\b|\d*\s*\(?[a-h]\)\s+or\b)|\bnot both\b|\b[a-h]\)\s+or\s+\d*\s*\(?[a-h]\)/i;
@@ -1605,8 +1619,8 @@ function analyse(files) {
       if (noMarks && t.parts.length >= 6 && t.marks !== null && t.parts.filter(p => p.upper || p.blanks).length >= t.parts.length * 0.6) { t.items = t.parts.reduce((a, p) => a + Math.max(1, p.children.length), 0); t.many = t.parts.length; t.cues += " " + t.parts.map(p => p.cues).join(" "); t.parts = []; return }   /* A) … NN): a list of answer-only questions */
       if (noMarks) { t.partList = t.parts.map(p => [p.label, partTxt(p)]); t.cues += " " + t.parts.map(p => p.cues + " " + p.children.map(c => c.cues).join(" ")).join(" "); t.parts = [] }   /* parts with no marks of their own: the question is marked as a whole */
     });
-    tops.forEach(t => { if (!t.parts.length) units.push(Object.assign({ name: t.label }, t)); else t.parts.forEach(p => { if (p.children.length && p.children.every(c => c.marks !== null)) p.children.forEach(c => units.push(Object.assign({}, c, { name: `${t.label}${p.label}${c.label}`, cues: p.cues + " " + c.cues, top: t }))); else units.push(Object.assign({}, p, { name: t.label + p.label, top: t, cues: p.cues + " " + p.children.map(c => c.cues).join(" ") })) }) });
-    if (!units.length && (sec.marks ?? sec.introMarks) === null) return { name: sec.name, title: sec.title || "", groups: [{ label: sec.title || "Task", count: 1, points: "", tool: "", selCorrect: 4, from: ["no marks on the exam"], guessed: true }], instructions: sec.instr, content: sec.qs.map(q => Object.assign({}, seq[q], sec.bold.has(q) ? { b: true } : {})) };
+    tops.forEach(t => { if (!t.parts.length) units.push(Object.assign({ name: t.label, tref: t }, t)); else t.parts.forEach(p => { if (p.children.length && p.children.every(c => c.marks !== null)) p.children.forEach(c => units.push(Object.assign({}, c, { name: `${t.label}${p.label}${c.label}`, cues: p.cues + " " + c.cues, top: t }))); else units.push(Object.assign({}, p, { name: t.label + p.label, top: t, cues: p.cues + " " + p.children.map(c => c.cues).join(" ") })) }) });
+    if (!units.length && (sec.marks ?? sec.introMarks) === null) return { name: sec.name, title: sec.title || "", groups: [{ label: sec.title || "Task", count: 1, points: "", tool: "", selCorrect: 4, from: ["no marks on the exam"], guessed: true }], instructions: sec.instr, content: sec.qs.map(q => Object.assign({ qi: q }, seq[q], sec.bold.has(q) ? { b: true } : {})) };
     if (!units.length) units.push({ name: `Section ${sec.name}`, marks: sec.marks ?? sec.introMarks, cues: (sec.title || "") + " " + sec.intro, blanks: 0, boxes: 0, boxRows: 0, opts: 0 });
     const secM = sec.marks ?? sec.introMarks;
     if (units.length === 1 && units[0].marks === null) units[0].marks = secM;
@@ -1632,15 +1646,16 @@ function analyse(files) {
       if (["match", "label", "blank", "chart", "answer", "tablerw"].includes(k) && items > 1) { count = items; pts = r2(marks / items) }
       if (k === "answer" && u.many && u.items !== Math.round(marks)) notes.push(`${u.name}: ${u.many} lettered questions are worth ${fmt(marks)} marks, so they’re set up as ${fmt(count)} × ${marksWord(pts)}. Check that this matches how you mark them.`);
       const [label, tool] = KIND[k];
-      rows.push({ label, count, points: pts, tool, steps: k === "work" ? stepsFor(Object.assign({}, u, { marks })) : null, selCorrect: k === "sel" ? Math.max(1, Math.min(Math.round(marks), u.boxes ? u.boxes - 1 : 4)) : 4, opts: u.boxes, from: [u.name], guessed });
+      const tr = u.tref || u.top;
+      rows.push({ after: sec.choose || !tr || allTops.indexOf(tr) < 0 ? lastEnd : endOf(tr), label, count, points: pts, tool, steps: k === "work" ? stepsFor(Object.assign({}, u, { marks })) : null, selCorrect: k === "sel" ? Math.max(1, Math.min(Math.round(marks), u.boxes ? u.boxes - 1 : 4)) : 4, opts: u.boxes, from: [u.name], guessed });
     });
     /* one row per kind: "10 × 1 mark" is one row */
     const groups = [];
     rows.forEach(r => { const g = groups.find(x => x.label === r.label && x.points === r.points && x.tool === r.tool && (r.tool !== "select" || x.selCorrect === r.selCorrect));
-      if (g) { g.count += r.count; g.from.push(...r.from); g.guessed = g.guessed || r.guessed; g.steps = null } else groups.push(r) });
+      if (g) { g.count += r.count; g.from.push(...r.from); g.guessed = g.guessed || r.guessed; g.steps = null; if (r.after != null) g.after = Math.max(g.after ?? -1, r.after) } else groups.push(r) });
     const sum = groups.reduce((a, g) => a + g.count * g.points, 0);
     if (sec.marks !== null && Math.abs(sum - sec.marks) > 1e-6) notes.push(`Section ${sec.name}: the questions found add to ${fmt(sum)}, but the heading says ${fmt(sec.marks)}. Check the rows.`);
-    return { name: sec.name, title: sec.title || "", groups, instructions: sec.instr, content: sec.qs.map(q => Object.assign({}, seq[q], sec.bold.has(q) ? { b: true } : {})) };
+    return { name: sec.name, title: sec.title || "", groups, instructions: sec.instr, content: sec.qs.map(q => Object.assign({ qi: q }, seq[q], sec.bold.has(q) ? { b: true } : {})) };
   }).filter(s => s.groups.length);
 
   /* 6. marking tools: match each to the row it most likely belongs to */
@@ -1742,6 +1757,15 @@ function applyP() {
     const what = { rubric: "the rubric", single: "the single-point rubric", anchors: "the levelled marking guide", holistic: "the checklist" }[t.type];
     used.push(`${what} to Section ${S.sections[si].name} · ${G.label}${want !== t.type ? ` (set up as ${TN[want] || want})` : ""}`);
   });
+  /* each marking tool goes where the exam had one; otherwise right after the questions it marks */
+  P.tools.forEach(t => { if (!t.target || t.seqAt == null) return; const [x, y] = t.target.split(".").map(Number), pg = P.sections[x] && P.sections[x].groups[y]; if (pg) pg.toolAt = t.seqAt });
+  const live = P.sections.filter(s => s.groups.length), qis = live.map(s => (s.content || []).map(c => c.qi).filter(v => v != null));
+  live.forEach((ps, i) => { const S2 = S.sections[i], C = S2 && S2.content; if (!C || !qis[i].length) return;
+    const lo = Math.min(...qis[i]), next = qis.slice(i + 1).find(a => a.length), hi = next ? Math.min(...next) : Infinity;
+    ps.groups.forEach((pg, gi) => { const G = S2.groups[gi]; if (!G) return;
+      const at = pg.toolAt != null && pg.toolAt >= lo && pg.toolAt <= hi ? pg.toolAt - 0.5 : pg.after; if (at == null) return;
+      let k = C.findIndex(c => c.t === "tool" ? c.at > at : c.qi != null && c.qi > at); if (k < 0) k = C.length;
+      C.splice(k, 0, { t: "tool", gid: G.id, at }) }) });
   S.sections.forEach(s => s.groups.forEach(g => { if (usesCriteria(g) && !used.some(u => u.includes(g.label))) scaleCriteria(g) }));
   renderAll(); saveNow();
   closeReview(); window.scrollTo(0, 0);
