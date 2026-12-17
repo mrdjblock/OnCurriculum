@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DSBN Mileage Tracker & Official Form Generator</title>
+  <style>
+    :root {
+      --primary: #003366;
+      --primary-accent: #0056b3;
+      --bg-light: #f4f7f9;
+      --card-bg: #ffffff;
+      --text-dark: #2c3e50;
+      --border-color: #dcdfe6;
+      --danger: #dc3545;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-light);
+      color: var(--text-dark);
+      line-height: 1.4;
+      padding: 20px;
+    }
+
+    .app-container {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    /* CONTROL PANEL STYLES (NO-PRINT) */
+    header.no-print {
+      background: var(--primary);
+      color: white;
+      padding: 16px 20px;
+      border-radius: 6px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+
+    .card {
+      background: var(--card-bg);
+      border-radius: 6px;
+      padding: 18px;
+      margin-bottom: 20px;
+      border: 1px solid var(--border-color);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+
+    .card-title {
+      font-size: 1.1rem;
+      font-weight: bold;
+      margin-bottom: 12px;
+      color: var(--primary);
+      border-bottom: 2px solid var(--bg-light);
+      padding-bottom: 6px;
+    }
+
+    .form-group {
+      margin-bottom: 12px;
+    }
+
+    label {
+      display: block;
+      font-weight: bold;
+      margin-bottom: 4px;
+      font-size: 0.85rem;
+    }
+
+    input, select, button {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      font-size: 0.9rem;
+    }
+
+    .btn {
+      background-color: var(--primary);
+      color: white;
+      border: none;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background-color 0.2s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn:hover {
+      background-color: var(--primary-accent);
+    }
+
+    .btn-secondary { background-color: #6c757d; }
+    .btn-secondary:hover { background-color: #5a6268; }
+    .btn-danger { background-color: var(--danger); }
+    .btn-danger:hover { background-color: #bd2130; }
+
+    .btn-group {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .radio-option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px;
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      margin-bottom: 6px;
+      cursor: pointer;
+      background: #fafafa;
+      font-size: 0.85rem;
+    }
+
+    .radio-option input[type="radio"] { width: auto; }
+
+    .stop-list {
+      list-style: none;
+      margin-bottom: 12px;
+    }
+
+    .stop-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      background: #f8f9fa;
+      border: 1px solid #e9ecef;
+      border-radius: 4px;
+      margin-bottom: 6px;
+      font-size: 0.85rem;
+    }
+
+    .calc-summary {
+      background: #eef6ff;
+      border: 1px solid #b6d4fe;
+      border-radius: 4px;
+      padding: 12px;
+      margin-top: 12px;
+      font-size: 0.85rem;
+    }
+
+    .calc-summary div {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+
+    .calc-summary .total-row {
+      font-weight: bold;
+      font-size: 0.95rem;
+      border-top: 1px solid #b6d4fe;
+      padding-top: 6px;
+      margin-top: 6px;
+      color: var(--primary);
+    }
+
+    /* =================================================== */
+    /* EXACT OFFICIAL DSBN FORM LAYOUT REPLICATION         */
+    /* =================================================== */
+    #official-form-view {
+      background: white;
+      width: 100%;
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 25px 30px;
+      box-sizing: border-box;
+      color: #000;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    .form-title {
+      text-align: center;
+      font-size: 16pt;
+      font-weight: bold;
+      letter-spacing: 0.5px;
+      margin-top: 5px;
+      margin-bottom: 20px;
+      text-transform: uppercase;
+    }
+
+    .form-intro-text {
+      font-size: 8.5pt;
+      line-height: 1.35;
+      text-align: left;
+      margin-bottom: 16px;
+    }
+
+    /* Example Section (Left text, Right bordered diagram box) */
+    .example-container {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 15px;
+      margin-bottom: 16px;
+    }
+
+    .example-text {
+      width: 38%;
+      font-size: 8pt;
+      line-height: 1.3;
+      padding-top: 4px;
+    }
+
+    .example-text .ex-title {
+      font-weight: normal;
+      margin-bottom: 2px;
+    }
+
+    .example-text .ex-math {
+      margin-top: 10px;
+      font-size: 8.5pt;
+    }
+
+    .diagram-box {
+      width: 60%;
+      border: 1px solid #000;
+      padding: 8px 10px;
+      background: #fff;
+      box-sizing: border-box;
+    }
+
+    .diagram-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* Official Form Data Table */
+    .form-table {
+      width: 100%;
+      border-collapse: collapse;
+      border: 2px solid #000;
+    }
+
+    .form-table th, .form-table td {
+      border: 1px solid #000;
+      padding: 3px 4px;
+      font-size: 8pt;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    .form-table th {
+      font-weight: bold;
+      background: #fff;
+      line-height: 1.15;
+    }
+
+    .form-table td.left-text {
+      text-align: left;
+      padding-left: 6px;
+    }
+
+    .form-table .data-row {
+      height: 22px;
+    }
+
+    .form-table .total-row-header {
+      font-weight: bold;
+      text-align: right;
+      padding-right: 12px;
+      font-size: 8.5pt;
+      border-top: 2px solid #000;
+      border-bottom: 2px solid #000;
+    }
+
+    .form-table .total-row-cell {
+      font-weight: bold;
+      font-size: 8.5pt;
+      border-top: 2px solid #000;
+      border-bottom: 2px solid #000;
+    }
+
+    /* PRINT STYLES */
+    @media print {
+      body {
+        background: white;
+        padding: 0;
+        margin: 0;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      #official-form-view {
+        padding: 0;
+        margin: 0;
+        width: 100%;
+        max-width: none;
+      }
+
+      @page {
+        size: letter portrait;
+        margin: 0.4in;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<div class="app-container">
+
+  <!-- APP CONTROLS (Hidden during print) -->
+  <header class="no-print">
+    <div>
+      <h1 style="font-size: 1.2rem; font-weight: bold;">DSBN Mileage Form Auto-Filler</h1>
+      <p style="font-size: 0.8rem; opacity: 0.9;">Office: Collegiate/CSS | Home Distance: <span id="home-dist-display">not set</span></p>
+    </div>
+    <button class="btn btn-secondary" onclick="toggleSettings()" style="width: auto; padding: 6px 12px; font-size: 0.8rem;">⚙️ Settings</button>
+  </header>
+
+  <!-- SETTINGS PANEL -->
+  <div id="settings-card" class="card no-print" style="display: none;">
+    <div class="card-title">Settings</div>
+    <div id="first-run-note" style="display: none; background: #fff8e6; border: 1px solid #f0c36d; border-radius: 4px; padding: 10px; margin-bottom: 12px; font-size: 0.85rem;">
+      <strong>Welcome!</strong> Enter the shortest road distance from your home to the office (Collegiate/CSS), then the distance from your home to any schools you visit. These settings stay in your own browser and are not shared.
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label>Home to Office Distance (km):</label>
+        <input type="number" id="cfg-home-dist" step="0.1" placeholder="e.g. 25.0">
+      </div>
+      <div class="form-group">
+        <label>Assigned Central Site:</label>
+        <input type="text" value="Collegiate/CSS" disabled>
+      </div>
+    </div>
+    <div class="form-group" style="margin-top: 8px;">
+      <label>Home → School Distances (km, shortest road route):</label>
+      <p style="font-size: 0.8rem; color: #555; margin-bottom: 8px;">Enter how far each school is from your home. These are used when you drive directly from home to a school (or a school back home). Leave a school blank and the app will estimate it as Home → Office → School and flag it.</p>
+      <div id="cfg-school-dists" class="grid-2" style="gap: 6px 12px;"></div>
+    </div>
+    <div class="btn-group">
+      <button class="btn" onclick="saveSettings()">Save Settings</button>
+      <button class="btn btn-secondary" onclick="toggleSettings()">Cancel</button>
+    </div>
+  </div>
+
+  <!-- ROUTE LOGGING TOOL -->
+  <div class="card no-print">
+    <div class="card-title">Add Daily Travel Entry</div>
+    
+    <div class="grid-2">
+      <div class="form-group">
+        <label for="entry-date">Date of Travel:</label>
+        <input type="date" id="entry-date">
+      </div>
+      
+      <div class="form-group">
+        <label for="school-select">Select School Visited:</label>
+        <div style="display: flex; gap: 8px;">
+          <select id="school-select">
+            <option value="">-- Select DSBN Secondary School --</option>
+          </select>
+          <button class="btn" onclick="addSchoolStop()" style="width: auto; whitespace: nowrap;">+ Add Stop</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STOPS VISITED LIST -->
+    <div>
+      <label>Selected School Stops:</label>
+      <ul id="stops-list" class="stop-list">
+        <li style="color: #888; font-style: italic; padding: 8px;">No school stops added yet. Select a school above.</li>
+      </ul>
+    </div>
+
+    <!-- ROUTING QUESTIONS -->
+    <div id="routing-questions" style="display: none; border-top: 1px solid var(--border-color); padding-top: 12px; margin-top: 12px;">
+      
+      <div class="form-group">
+        <label>1. Morning Travel:</label>
+        <label class="radio-option">
+          <input type="radio" name="morning-route" value="direct" checked onchange="recalculateCurrent()">
+          <span>Went directly from <strong>Home</strong> to <strong class="first-school-name">School</strong></span>
+        </label>
+        <label class="radio-option">
+          <input type="radio" name="morning-route" value="via-office" onchange="recalculateCurrent()">
+          <span>Went to <strong>Office (Collegiate/CSS)</strong> first, then to <strong class="first-school-name">School</strong></span>
+        </label>
+      </div>
+
+      <div id="inter-school-container"></div>
+
+      <div class="form-group">
+        <label>3. Evening Travel:</label>
+        <label class="radio-option">
+          <input type="radio" name="evening-route" value="direct" checked onchange="recalculateCurrent()">
+          <span>Returned directly <strong>Home</strong> from <strong class="last-school-name">School</strong></span>
+        </label>
+        <label class="radio-option">
+          <input type="radio" name="evening-route" value="via-office" onchange="recalculateCurrent()">
+          <span>Returned to <strong>Office (Collegiate/CSS)</strong> first, then Home</span>
+        </label>
+      </div>
+
+      <div class="calc-summary" id="calc-breakdown"></div>
+
+      <div class="btn-group">
+        <button class="btn" onclick="saveDailyEntry()">💾 Add to Form</button>
+        <button class="btn btn-secondary" onclick="resetForm()">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ENTRY MANAGER -->
+  <div class="card no-print">
+    <div class="card-title" style="display: flex; justify-content: space-between; align-items: center;">
+      <span>Current Form Entries</span>
+      <div style="display: flex; gap: 8px;">
+        <button class="btn" onclick="window.print()" style="width: auto; padding: 6px 12px; font-size: 0.8rem;">🖨️ Print Form / Save PDF</button>
+        <button class="btn btn-danger" onclick="clearAllEntries()" style="width: auto; padding: 6px 12px; font-size: 0.8rem;">Clear All</button>
+      </div>
+    </div>
+
+    <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
+      <thead>
+        <tr style="background: #f2f2f2; text-align: left;">
+          <th style="padding: 6px; border: 1px solid #ccc;">Date</th>
+          <th style="padding: 6px; border: 1px solid #ccc;">Locations Travelled To</th>
+          <th style="padding: 6px; border: 1px solid #ccc;">Driven</th>
+          <th style="padding: 6px; border: 1px solid #ccc;">Less 2X</th>
+          <th style="padding: 6px; border: 1px solid #ccc;">Reimbursed</th>
+          <th style="padding: 6px; border: 1px solid #ccc;">Action</th>
+        </tr>
+      </thead>
+      <tbody id="entries-mgr-tbody">
+        <tr><td colspan="6" style="text-align: center; color: #888; padding: 10px;">No entries logged yet.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+
+  <!-- ========================================================================= -->
+  <!-- EXACT DSBN MILEAGE REIMBURSEMENT SUMMARY FORM                             -->
+  <!-- ========================================================================= -->
+  <div id="official-form-view">
+    
+    <div class="form-title">MILEAGE REIMBURSEMENT SUMMARY</div>
+    
+    <div class="form-intro-text">
+      Kilometres travelled will be reimbursed based on the shortest distance by road between the sites. The cost of travel between home and the work site is considered a personal expense and cannot be reimbursed by the Board. Employees required to travel from a central or assigned site to other Board sites on a regular basis will be reimbursed their total daily mileage minus twice the notional distance from home to the central/ assigned site.<br>
+      (see example below)
+    </div>
+
+    <!-- EXAMPLE SECTION WITH EXACT DIAGRAM BOX -->
+    <div class="example-container">
+      <div class="example-text">
+        <div class="ex-title">Example:</div>
+        <div>Employees who have an assigned central site but travel directly from home to an alternate work site record the total daily mileage driven that day and then deduct twice the distance from home to the central site.</div>
+        <div class="ex-math">(15+5+5+5+15+20)-(2x10)=45</div>
+      </div>
+      <div class="diagram-box">
+        <!-- Exact SVG Replication of the DSBN Network Diagram -->
+        <svg class="diagram-svg" viewBox="0 0 520 210" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#2b5288"/>
+            </marker>
+          </defs>
+
+          <!-- Legend Top Left -->
+          <text x="15" y="22" font-size="11" font-family="Arial" fill="#000">Mileage</text>
+          <line x1="80" y1="18" x2="130" y2="18" stroke="#2b5288" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+
+          <text x="15" y="38" font-size="11" font-family="Arial" fill="#000">No Mileage</text>
+          <line x1="80" y1="34" x2="130" y2="34" stroke="#2b5288" stroke-width="1.5" stroke-dasharray="4,3" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+
+          <!-- OVAL NODES (Stroke: dark navy blue #0f2b5c, stroke-width: 2.8px) -->
+          <!-- Home -->
+          <ellipse cx="55" cy="125" rx="38" ry="18" fill="none" stroke="#0f2b5c" stroke-width="2.8"/>
+          <text x="55" y="129" font-size="11.5" font-family="Arial" text-anchor="middle" fill="#000">Home</text>
+
+          <!-- Site 1 -->
+          <ellipse cx="180" cy="48" rx="35" ry="17" fill="none" stroke="#0f2b5c" stroke-width="2.8"/>
+          <text x="180" y="52" font-size="11" font-family="Arial" text-anchor="middle" fill="#000">Site 1</text>
+
+          <!-- Site 2 -->
+          <ellipse cx="330" cy="42" rx="35" ry="17" fill="none" stroke="#0f2b5c" stroke-width="2.8"/>
+          <text x="330" y="46" font-size="11" font-family="Arial" text-anchor="middle" fill="#000">Site 2</text>
+
+          <!-- Site 3 -->
+          <ellipse cx="405" cy="102" rx="35" ry="17" fill="none" stroke="#0f2b5c" stroke-width="2.8"/>
+          <text x="405" y="106" font-size="11" font-family="Arial" text-anchor="middle" fill="#000">Site 3</text>
+
+          <!-- Site 4 -->
+          <ellipse cx="445" cy="170" rx="35" ry="17" fill="none" stroke="#0f2b5c" stroke-width="2.8"/>
+          <text x="445" y="174" font-size="11" font-family="Arial" text-anchor="middle" fill="#000">Site 4</text>
+
+          <!-- Site 5 -->
+          <ellipse cx="245" cy="172" rx="35" ry="17" fill="none" stroke="#0f2b5c" stroke-width="2.8"/>
+          <text x="245" y="176" font-size="11" font-family="Arial" text-anchor="middle" fill="#000">Site 5</text>
+
+          <!-- Central / Assigned Site -->
+          <ellipse cx="250" cy="112" rx="45" ry="22" fill="none" stroke="#0f2b5c" stroke-width="2.8"/>
+          <text x="250" y="104" font-size="10.5" font-family="Arial" text-anchor="middle" fill="#000">Central/</text>
+          <text x="250" y="115" font-size="10.5" font-family="Arial" text-anchor="middle" fill="#000">Assigned</text>
+          <text x="250" y="126" font-size="10.5" font-family="Arial" text-anchor="middle" fill="#000">Site</text>
+
+          <!-- CONNECTING LINES & LABELS -->
+          <!-- Home -> Site 1 -->
+          <line x1="88" y1="111" x2="148" y2="60" stroke="#2b5288" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <text x="105" y="80" font-size="11" font-family="Arial" fill="#000">15</text>
+
+          <!-- Site 1 -> Site 2 -->
+          <line x1="215" y1="47" x2="295" y2="43" stroke="#2b5288" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <text x="255" y="34" font-size="11" font-family="Arial" text-anchor="middle" fill="#000">5</text>
+
+          <!-- Site 2 -> Site 3 -->
+          <line x1="355" y1="54" x2="382" y2="88" stroke="#2b5288" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <text x="380" y="65" font-size="11" font-family="Arial" fill="#000">5</text>
+
+          <!-- Site 3 -> Site 4 -->
+          <line x1="415" y1="118" x2="435" y2="154" stroke="#2b5288" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <text x="438" y="132" font-size="11" font-family="Arial" fill="#000">5</text>
+
+          <!-- Site 4 -> Site 5 -->
+          <line x1="410" y1="170" x2="280" y2="172" stroke="#2b5288" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <text x="348" y="186" font-size="11" font-family="Arial" text-anchor="middle" fill="#000">15</text>
+
+          <!-- Site 5 -> Home -->
+          <line x1="210" y1="166" x2="90" y2="131" stroke="#2b5288" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <text x="150" y="162" font-size="11" font-family="Arial" fill="#000">20</text>
+
+          <!-- Home -> Central Site (DASHED) -->
+          <line x1="93" y1="120" x2="205" y2="114" stroke="#2b5288" stroke-width="1.5" stroke-dasharray="4,3" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+          <text x="148" y="107" font-size="8.5" font-family="Arial" text-anchor="middle" fill="#000">(total km less this distance x 2)</text>
+          <text x="148" y="130" font-size="11" font-family="Arial" text-anchor="middle" fill="#000">10</text>
+        </svg>
+      </div>
+    </div>
+
+    <!-- FORM DATA TABLE (Exact 18 Data Rows + Footer Total) -->
+    <table class="form-table">
+      <thead>
+        <tr>
+          <th style="width: 14%;">DATE<br><span style="font-weight: normal; font-size: 7.5pt;">"mmm/dd/yy"</span></th>
+          <th style="width: 52%;">LOCATIONS TRAVELLED TO:</th>
+          <th style="width: 11%;">Total<br>Kilometres<br>travelled</th>
+          <th style="width: 12%;">Less 2X<br>kilometres<br>driven from<br>home to central<br>site (if<br>applicable)</th>
+          <th style="width: 11%;">Total<br>Kilometres<br>To be<br>reimbursed</th>
+        </tr>
+      </thead>
+      <tbody id="form-tbody">
+        <!-- JavaScript renders exact 18 rows -->
+      </tbody>
+      <tfoot>
+        <tr>
+          <td colspan="2" class="total-row-header">TOTAL KM. TRAVELLED</td>
+          <td id="sum-driven" class="total-row-cell"></td>
+          <td id="sum-deduction" class="total-row-cell"></td>
+          <td id="sum-reimbursed" class="total-row-cell"></td>
+        </tr>
+      </tfoot>
+    </table>
+
+  </div>
+
+</div>
+
+<script>
+// DSBN Secondary School Distance Matrix (KM)
+const SCHOOLS = [
+  "A.N. Myer", "E.L. Crossley", "Eastdale", "Eden High/Lifetime", "Gov Simcoe", 
+  "G.F. Erie", "Laura Secord", "P.C. High", "S.W. Churchill", "Stamford", 
+  "Thorold", "Welland Cent", "Westlane", "DSBN Academy", "West Niagara", "Collegiate/CSS"
+];
+
+const DISTANCE_MATRIX = [
+  [0.0, 23.1, 25.3, 17.4, 17.3, 31.1, 15.1, 36.6, 15.0, 4.5, 13.6, 25.1, 6.3, 17.8, 39.5, 15.2],
+  [23.1, 0.0, 13.8, 22.0, 22.9, 42.8, 22.6, 20.7, 16.5, 19.8, 17.1, 9.0, 17.4, 14.9, 28.7, 19.3],
+  [25.3, 13.8, 0.0, 30.7, 26.7, 31.9, 24.5, 14.2, 19.1, 22.0, 18.9, 5.9, 17.8, 21.9, 47.9, 22.4],
+  [17.4, 22.0, 30.7, 0.0, 2.7, 44.4, 3.9, 43.4, 7.3, 19.9, 10.9, 30.0, 19.9, 7.2, 25.0, 3.7],
+  [17.3, 22.9, 26.7, 2.7, 0.0, 44.4, 3.1, 39.5, 8.6, 20.0, 10.8, 26.1, 19.9, 8.7, 29.4, 5.3],
+  [31.1, 42.8, 31.9, 44.4, 44.4, 0.0, 41.6, 25.2, 40.7, 28.3, 39.3, 33.4, 26.5, 43.1, 65.6, 41.3],
+  [15.1, 22.6, 24.5, 3.9, 3.1, 41.6, 0.0, 37.5, 6.6, 18.0, 8.9, 24.1, 18.0, 6.8, 27.5, 3.5],
+  [36.6, 20.7, 14.2, 43.4, 39.5, 25.2, 37.5, 0.0, 31.9, 38.6, 32.9, 14.4, 29.1, 38.5, 49.6, 36.3],
+  [15.0, 16.5, 19.1, 7.3, 8.6, 40.7, 6.6, 31.9, 0.0, 16.8, 3.8, 17.8, 14.2, 4.6, 32.8, 4.8],
+  [4.5, 19.8, 22.0, 19.9, 20.0, 28.3, 18.0, 38.6, 16.8, 0.0, 12.3, 21.1, 3.0, 19.7, 42.3, 17.9],
+  [13.6, 17.1, 18.9, 10.9, 10.8, 39.3, 8.9, 32.9, 3.8, 12.3, 0.0, 19.2, 10.5, 7.3, 33.3, 7.2],
+  [25.1, 9.0, 5.9, 30.0, 26.1, 33.4, 24.1, 14.4, 17.8, 21.1, 19.2, 0.0, 18.4, 22.6, 37.3, 21.3],
+  [6.3, 17.4, 17.8, 19.9, 19.9, 26.5, 18.0, 29.1, 14.2, 3.0, 10.5, 18.4, 0.0, 16.5, 41.9, 17.0],
+  [17.8, 14.9, 21.9, 7.2, 8.7, 43.1, 6.8, 38.5, 4.6, 19.7, 7.3, 22.6, 16.5, 0.0, 27.9, 4.5],
+  [39.5, 28.7, 47.9, 25.0, 29.4, 65.6, 27.5, 49.6, 32.8, 42.3, 33.3, 37.3, 41.9, 27.9, 0.0, 25.7],
+  [15.2, 19.3, 22.4, 3.7, 5.3, 41.3, 3.5, 36.3, 4.8, 17.9, 7.2, 21.3, 17.0, 4.5, 25.7, 0.0]
+];
+
+const OFFICE_INDEX = 15; // Collegiate/CSS
+let appSettings = { homeDistance: null, homeToSchool: {} };
+let currentSelectedStops = [];
+let savedEntries = [];
+
+window.onload = function() {
+  document.getElementById('entry-date').valueAsDate = new Date();
+  
+  const selectEl = document.getElementById('school-select');
+  SCHOOLS.forEach((school, idx) => {
+    if (idx !== OFFICE_INDEX) {
+      const opt = document.createElement('option');
+      opt.value = idx;
+      opt.textContent = school;
+      selectEl.appendChild(opt);
+    }
+  });
+
+  loadLocalStorage();
+  renderSchoolDistanceInputs();
+  renderForm();
+  if (!hasHomeDistance()) {
+    document.getElementById('first-run-note').style.display = 'block';
+    toggleSettings();
+  }
+};
+
+function getDist(a, b) { return DISTANCE_MATRIX[a][b]; }
+
+function addSchoolStop() {
+  const select = document.getElementById('school-select');
+  const idx = parseInt(select.value);
+  if (isNaN(idx)) return;
+  currentSelectedStops.push(idx);
+  renderSelectedStops();
+  select.value = "";
+  recalculateCurrent();
+}
+
+function removeStop(i) {
+  currentSelectedStops.splice(i, 1);
+  renderSelectedStops();
+  recalculateCurrent();
+}
+
+function renderSelectedStops() {
+  const listEl = document.getElementById('stops-list');
+  const questionsArea = document.getElementById('routing-questions');
+
+  if (currentSelectedStops.length === 0) {
+    listEl.innerHTML = '<li style="color: #888; font-style: italic; padding: 8px;">No school stops added yet. Select a school above.</li>';
+    questionsArea.style.display = 'none';
+    return;
+  }
+
+  questionsArea.style.display = 'block';
+  listEl.innerHTML = '';
+
+  currentSelectedStops.forEach((schoolIdx, idx) => {
+    const li = document.createElement('li');
+    li.className = 'stop-item';
+    li.innerHTML = `
+      <span>Stop ${idx + 1}: <strong>${SCHOOLS[schoolIdx]}</strong></span>
+      <button class="btn btn-danger" onclick="removeStop(${idx})" style="width: auto; padding: 2px 6px; font-size: 0.75rem;">Remove</button>
+    `;
+    listEl.appendChild(li);
+  });
+
+  const firstSchool = SCHOOLS[currentSelectedStops[0]];
+  const lastSchool = SCHOOLS[currentSelectedStops[currentSelectedStops.length - 1]];
+
+  document.querySelectorAll('.first-school-name').forEach(el => el.textContent = firstSchool);
+  document.querySelectorAll('.last-school-name').forEach(el => el.textContent = lastSchool);
+
+  const interContainer = document.getElementById('inter-school-container');
+  interContainer.innerHTML = '';
+
+  if (currentSelectedStops.length > 1) {
+    for (let i = 0; i < currentSelectedStops.length - 1; i++) {
+      const s1 = SCHOOLS[currentSelectedStops[i]];
+      const s2 = SCHOOLS[currentSelectedStops[i+1]];
+      const div = document.createElement('div');
+      div.className = 'form-group';
+      div.innerHTML = `
+        <label>2. Travel between Stop ${i+1} (${s1}) and Stop ${i+2} (${s2}):</label>
+        <label class="radio-option">
+          <input type="radio" name="inter-route-${i}" value="direct" checked onchange="recalculateCurrent()">
+          <span>Went directly from <strong>${s1}</strong> to <strong>${s2}</strong> (${getDist(currentSelectedStops[i], currentSelectedStops[i+1])} km)</span>
+        </label>
+        <label class="radio-option">
+          <input type="radio" name="inter-route-${i}" value="via-office" onchange="recalculateCurrent()">
+          <span>Returned to <strong>Office (Collegiate/CSS)</strong> in between (${(getDist(currentSelectedStops[i], OFFICE_INDEX) + getDist(OFFICE_INDEX, currentSelectedStops[i+1])).toFixed(1)} km total)</span>
+        </label>
+      `;
+      interContainer.appendChild(div);
+    }
+  }
+}
+
+function hasHomeDistance() {
+  const v = parseFloat(appSettings.homeDistance);
+  return !isNaN(v) && v > 0;
+}
+
+// Actual home → school distance from Settings, or null if not entered
+function homeToSchool(idx) {
+  const v = parseFloat((appSettings.homeToSchool || {})[idx]);
+  return (!isNaN(v) && v > 0) ? v : null;
+}
+
+// Reads the routing choices currently selected on screen
+function readRouteChoices() {
+  const inter = [];
+  for (let i = 0; i < currentSelectedStops.length - 1; i++) {
+    inter.push(document.querySelector(`input[name="inter-route-${i}"]:checked`)?.value || 'direct');
+  }
+  return {
+    morning: document.querySelector('input[name="morning-route"]:checked')?.value || 'direct',
+    inter,
+    evening: document.querySelector('input[name="evening-route"]:checked')?.value || 'direct'
+  };
+}
+
+// Single source of truth for the day's mileage
+function computeRoute(stops, choices) {
+  const homeDist = parseFloat(appSettings.homeDistance);
+  let totalKm = 0;
+  const breakdown = [];
+  const warnings = [];
+  const locs = [];
+
+  const homeLeg = (schoolIdx) => {
+    const h = homeToSchool(schoolIdx);
+    if (h !== null) return h;
+    warnings.push(`No home distance set for ${SCHOOLS[schoolIdx]} — estimated via the office. Add it in ⚙️ Settings for an accurate claim.`);
+    return homeDist + getDist(OFFICE_INDEX, schoolIdx);
+  };
+
+  // Morning
+  const first = stops[0];
+  if (choices.morning === 'via-office') {
+    const d = homeDist + getDist(OFFICE_INDEX, first);
+    totalKm += d;
+    breakdown.push(`Home → Office → ${SCHOOLS[first]}: ${d.toFixed(1)} km`);
+    locs.push('Office');
+  } else {
+    const d = homeLeg(first);
+    totalKm += d;
+    breakdown.push(`Home → ${SCHOOLS[first]}: ${d.toFixed(1)} km`);
+  }
+
+  // Between schools
+  stops.forEach((s, i) => {
+    locs.push(SCHOOLS[s]);
+    if (i < stops.length - 1) {
+      const s2 = stops[i + 1];
+      if (choices.inter[i] === 'via-office') {
+        const d = getDist(s, OFFICE_INDEX) + getDist(OFFICE_INDEX, s2);
+        totalKm += d;
+        breakdown.push(`${SCHOOLS[s]} → Office → ${SCHOOLS[s2]}: ${d.toFixed(1)} km`);
+        locs.push('Office');
+      } else {
+        const d = getDist(s, s2);
+        totalKm += d;
+        breakdown.push(`${SCHOOLS[s]} → ${SCHOOLS[s2]}: ${d.toFixed(1)} km`);
+      }
+    }
+  });
+
+  // Evening
+  const last = stops[stops.length - 1];
+  if (choices.evening === 'via-office') {
+    const d = getDist(last, OFFICE_INDEX) + homeDist;
+    totalKm += d;
+    breakdown.push(`${SCHOOLS[last]} → Office → Home: ${d.toFixed(1)} km`);
+    locs.push('Office');
+  } else {
+    const d = homeLeg(last);
+    totalKm += d;
+    breakdown.push(`${SCHOOLS[last]} → Home: ${d.toFixed(1)} km`);
+  }
+
+  const deduction = 2 * homeDist;
+  const reimbursed = Math.max(0, totalKm - deduction);
+  return { totalKm, deduction, reimbursed, breakdown, warnings: [...new Set(warnings)], locs };
+}
+
+function recalculateCurrent() {
+  if (currentSelectedStops.length === 0) return;
+  if (!hasHomeDistance()) {
+    document.getElementById('calc-breakdown').innerHTML = '<div style="color: #a15c00; font-weight: bold;">⚠️ Enter your Home to Office distance in ⚙️ Settings before logging trips.</div>';
+    return;
+  }
+  const r = computeRoute(currentSelectedStops, readRouteChoices());
+  const { totalKm, deduction, reimbursed, breakdown, warnings } = r;
+
+  document.getElementById('calc-breakdown').innerHTML = `
+    <div style="font-weight: bold; margin-bottom: 4px;">Route Calculation Breakdown:</div>
+    ${warnings.map(w => `<div style="color: #a15c00; font-weight: bold;">⚠️ ${w}</div>`).join('')}
+    ${breakdown.map(b => `<div><span>• ${b}</span></div>`).join('')}
+    <div style="margin-top: 6px;"><span>Total Driven:</span> <strong>${totalKm.toFixed(1)} km</strong></div>
+    <div><span>Less 2x Home-to-Office:</span> <strong style="color: var(--danger);">- ${deduction.toFixed(1)} km</strong></div>
+    <div class="total-row"><span>Reimbursable Distance:</span> <span>${reimbursed.toFixed(1)} km</span></div>
+  `;
+}
+
+function saveDailyEntry() {
+  const dateVal = document.getElementById('entry-date').value;
+  if (!dateVal) { alert('Please pick a date.'); return; }
+  if (currentSelectedStops.length === 0) { alert('Please select a school.'); return; }
+  if (!hasHomeDistance()) { alert('Please enter your Home to Office distance in Settings first.'); return; }
+
+  const choices = readRouteChoices();
+  const stops = [...currentSelectedStops];
+  const r = computeRoute(stops, choices);
+
+  savedEntries.push({
+    id: Date.now(),
+    date: dateVal,
+    stops,
+    choices,
+    locationsStr: r.locs.join(' → '),
+    totalDriven: parseFloat(r.totalKm.toFixed(1)),
+    deduction: parseFloat(r.deduction.toFixed(1)),
+    reimbursed: parseFloat(r.reimbursed.toFixed(1))
+  });
+
+  savedEntries.sort((a, b) => new Date(a.date) - new Date(b.date));
+  saveLocalStorage();
+  renderForm();
+  resetForm();
+}
+
+function renderForm() {
+  const mgrTbody = document.getElementById('entries-mgr-tbody');
+  const formTbody = document.getElementById('form-tbody');
+
+  mgrTbody.innerHTML = '';
+  formTbody.innerHTML = '';
+
+  let sumDriven = 0;
+  let sumDeduction = 0;
+  let sumReimbursed = 0;
+
+  // Manager table rows
+  if (savedEntries.length === 0) {
+    mgrTbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #888; padding: 10px;">No entries logged yet.</td></tr>';
+  } else {
+    savedEntries.forEach(e => {
+      const d = new Date(e.date + 'T00:00:00');
+      const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: '2-digit' });
+      mgrTbody.innerHTML += `
+        <tr>
+          <td style="padding: 6px; border: 1px solid #ccc;">${dateStr}</td>
+          <td style="padding: 6px; border: 1px solid #ccc;">${e.locationsStr}</td>
+          <td style="padding: 6px; border: 1px solid #ccc;">${e.totalDriven.toFixed(1)}</td>
+          <td style="padding: 6px; border: 1px solid #ccc;">${e.deduction.toFixed(1)}</td>
+          <td style="padding: 6px; border: 1px solid #ccc;"><strong>${e.reimbursed.toFixed(1)}</strong></td>
+          <td style="padding: 6px; border: 1px solid #ccc;"><button class="btn btn-danger" onclick="deleteEntry(${e.id})" style="padding: 2px 6px; font-size: 0.75rem; width: auto;">Delete</button></td>
+        </tr>
+      `;
+    });
+  }
+
+  // Official Form Table Rows (Exactly 18 Rows Total)
+  const TOTAL_FORM_ROWS = 18;
+  for (let i = 0; i < TOTAL_FORM_ROWS; i++) {
+    if (i < savedEntries.length) {
+      const e = savedEntries[i];
+      sumDriven += e.totalDriven;
+      sumDeduction += e.deduction;
+      sumReimbursed += e.reimbursed;
+
+      const d = new Date(e.date + 'T00:00:00');
+      const monthStr = d.toLocaleDateString('en-US', { month: 'short' });
+      const dayStr = d.toLocaleDateString('en-US', { day: '2-digit' });
+      const yearStr = d.toLocaleDateString('en-US', { year: '2-digit' });
+      const formDateStr = `${monthStr}/${dayStr}/${yearStr}`;
+
+      formTbody.innerHTML += `
+        <tr class="data-row">
+          <td>${formDateStr}</td>
+          <td class="left-text">${e.locationsStr}</td>
+          <td>${e.totalDriven.toFixed(1)}</td>
+          <td>${e.deduction.toFixed(1)}</td>
+          <td>${e.reimbursed.toFixed(1)}</td>
+        </tr>
+      `;
+    } else {
+      // Empty padding row
+      formTbody.innerHTML += `
+        <tr class="data-row">
+          <td></td>
+          <td></td>
+          <td></td>
+          <td></td>
+          <td></td>
+        </tr>
+      `;
+    }
+  }
+
+  document.getElementById('sum-driven').textContent = savedEntries.length > 0 ? sumDriven.toFixed(1) : '';
+  document.getElementById('sum-deduction').textContent = savedEntries.length > 0 ? sumDeduction.toFixed(1) : '';
+  document.getElementById('sum-reimbursed').textContent = savedEntries.length > 0 ? sumReimbursed.toFixed(1) : '';
+}
+
+function deleteEntry(id) {
+  savedEntries = savedEntries.filter(e => e.id !== id);
+  saveLocalStorage();
+  renderForm();
+}
+
+function clearAllEntries() {
+  if (confirm('Clear all entries from form?')) {
+    savedEntries = [];
+    saveLocalStorage();
+    renderForm();
+  }
+}
+
+function resetForm() {
+  currentSelectedStops = [];
+  renderSelectedStops();
+}
+
+function toggleSettings() {
+  const card = document.getElementById('settings-card');
+  const opening = card.style.display === 'none';
+  if (opening) {
+    document.getElementById('cfg-home-dist').value = appSettings.homeDistance ?? '';
+    renderSchoolDistanceInputs();
+  }
+  card.style.display = opening ? 'block' : 'none';
+}
+
+function renderSchoolDistanceInputs() {
+  const wrap = document.getElementById('cfg-school-dists');
+  wrap.innerHTML = '';
+  SCHOOLS.forEach((name, idx) => {
+    if (idx === OFFICE_INDEX) return;
+    const val = (appSettings.homeToSchool || {})[idx];
+    const row = document.createElement('div');
+    row.style.cssText = 'display: flex; align-items: center; gap: 8px;';
+    row.innerHTML = `
+      <span style="flex: 1; font-size: 0.85rem;">${name}</span>
+      <input type="number" step="0.1" min="0" data-school="${idx}" value="${val ?? ''}" placeholder="km" style="width: 90px;">
+    `;
+    wrap.appendChild(row);
+  });
+}
+
+// Re-run saved entries that remember their route, so new distances apply
+function recalculateSavedEntries() {
+  savedEntries = savedEntries.map(e => {
+    if (!e.stops || !e.choices) return e; // older entries: re-enter to update
+    const r = computeRoute(e.stops, e.choices);
+    return {
+      ...e,
+      locationsStr: r.locs.join(' → '),
+      totalDriven: parseFloat(r.totalKm.toFixed(1)),
+      deduction: parseFloat(r.deduction.toFixed(1)),
+      reimbursed: parseFloat(r.reimbursed.toFixed(1))
+    };
+  });
+}
+
+function saveSettings() {
+  const homeVal = parseFloat(document.getElementById('cfg-home-dist').value);
+  if (isNaN(homeVal) || homeVal <= 0) { alert('Please enter a valid home-to-office distance.'); return; }
+  appSettings.homeDistance = homeVal;
+
+  const dists = {};
+  document.querySelectorAll('#cfg-school-dists input[data-school]').forEach(inp => {
+    const v = parseFloat(inp.value);
+    if (!isNaN(v) && v > 0) dists[inp.dataset.school] = v;
+  });
+  appSettings.homeToSchool = dists;
+
+  document.getElementById('home-dist-display').textContent = homeVal.toFixed(1) + ' km';
+  document.getElementById('first-run-note').style.display = 'none';
+  recalculateSavedEntries();
+  saveLocalStorage();
+  renderForm();
+  toggleSettings();
+  recalculateCurrent();
+}
+
+function saveLocalStorage() {
+  localStorage.setItem('dsbn_mileage_settings', JSON.stringify(appSettings));
+  localStorage.setItem('dsbn_mileage_entries', JSON.stringify(savedEntries));
+}
+
+function loadLocalStorage() {
+  const sSet = localStorage.getItem('dsbn_mileage_settings');
+  if (sSet) {
+    appSettings = { homeDistance: null, homeToSchool: {}, ...JSON.parse(sSet) };
+    if (hasHomeDistance()) {
+      document.getElementById('cfg-home-dist').value = appSettings.homeDistance;
+      document.getElementById('home-dist-display').textContent = parseFloat(appSettings.homeDistance).toFixed(1) + ' km';
+    }
+  }
+  const sEnt = localStorage.getItem('dsbn_mileage_entries');
+  if (sEnt) savedEntries = JSON.parse(sEnt);
+}
+</script>
+
+</body>
+</html>

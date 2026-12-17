@@ -5,6 +5,7 @@ the docs folder and the originals folder) to a GitHub repository and turn on Git
 
 - index.html  – the page
 - exam-weighting-helper.html – Exam Weighting Helper: section weighting, marking tools and a formatted exam document
+- mileage-tracker.html – DSBN Mileage Tracker: logs travel between schools and fills in the Mileage Reimbursement Summary for printing. Each user enters their own home distances in Settings; they are saved only in that person's browser.
 - data/       – course, subject and expectation data (replaces the Claude database)
 - docs/       – one PDF per course
 - originals/  – the complete original curriculum documents
